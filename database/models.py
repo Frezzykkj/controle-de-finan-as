@@ -440,6 +440,20 @@ recorrencias = Table(
 )
 Index("ix_recorrencias_usuario_ativa", recorrencias.c.usuario_id, recorrencias.c.ativa)
 
+# "Every statement line from this merchant goes to this category": applied when
+# bank/statement lines are listed, so past and future imports follow the rule.
+regras_categoria = Table(
+    "regras_categoria", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("usuario_id", ForeignKey("usuarios.id", ondelete="CASCADE"), nullable=False),
+    Column("chave", String(120), nullable=False),
+    Column("tipo", String(10), nullable=False),
+    Column("categoria_id", ForeignKey("categorias.id", ondelete="CASCADE"), nullable=False),
+    Column("criada_em", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    UniqueConstraint("usuario_id", "chave", "tipo", name="uq_regras_categoria_usuario_chave_tipo"),
+    CheckConstraint("tipo IN ('entrada', 'saida')", name="ck_regras_categoria_tipo"),
+)
+
 transacoes = Table(
     "transacoes", metadata,
     Column("id", Integer, primary_key=True),

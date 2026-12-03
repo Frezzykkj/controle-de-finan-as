@@ -49,6 +49,7 @@ class TransactionListItem(BaseModel):
     transacao_bancaria_id: int | None = None
     # A bank transaction whose category the user changed.
     categoria_ajustada: bool = False
+    categoria_regra: bool = False
     # An imported refund: a negative expense (reduces spending, never income).
     estorno: bool = False
 

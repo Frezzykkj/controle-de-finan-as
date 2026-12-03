@@ -4,6 +4,8 @@ from backend.dependencies.auth import CurrentUser, CurrentUserCsrf
 from backend.schemas.open_finance import (
     BankTransactionCategoryResponse,
     BankTransactionCategoryUpdate,
+    CategoryRuleResponse,
+    SimilarBankTransactionsResponse,
     ConnectTokenRequest,
     OpenFinanceConnectionWithAccounts,
     OpenFinanceDisconnectResponse,
@@ -54,6 +56,7 @@ from services.open_finance_webhook_service import (
 from fastapi.concurrency import run_in_threadpool  # noqa: E402
 
 from services.rate_limit_service import RateLimitExceeded, consumir_limite, hash_rate_subject  # noqa: E402
+from services.regra_categoria_service import listar_regras_service, remover_regra_service, semelhantes_service  # noqa: E402
 from services.statement_import_service import MAX_FILE_BYTES, StatementImportError, importar_extrato_service  # noqa: E402
 
 
@@ -189,9 +192,32 @@ def set_bank_transaction_category(
     current_user: CurrentUserCsrf,
 ) -> BankTransactionCategoryResponse:
     try:
-        return BankTransactionCategoryResponse(**recategorizar_transacao_bancaria_service(current_user.id, bank_transaction_id, payload.categoria_id))
+        return BankTransactionCategoryResponse(**recategorizar_transacao_bancaria_service(
+            current_user.id, bank_transaction_id, payload.categoria_id, payload.aplicar_semelhantes,
+        ))
     except OpenFinanceConnectionNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transação ou categoria não encontrada.") from exc
+
+
+@router.get(
+    "/open-finance/bank-transactions/{bank_transaction_id}/similar",
+    response_model=SimilarBankTransactionsResponse,
+)
+def get_similar_bank_transactions(bank_transaction_id: int, current_user: CurrentUser) -> SimilarBankTransactionsResponse:
+    """How many lines share this line's merchant (for "apply to all of them")."""
+    return SimilarBankTransactionsResponse(**semelhantes_service(current_user.id, bank_transaction_id))
+
+
+@router.get("/categorization-rules", response_model=list[CategoryRuleResponse])
+def list_category_rules(current_user: CurrentUser) -> list[CategoryRuleResponse]:
+    return [CategoryRuleResponse(**item) for item in listar_regras_service(current_user.id)]
+
+
+@router.delete("/categorization-rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_category_rule(rule_id: int, current_user: CurrentUserCsrf) -> Response:
+    if not remover_regra_service(current_user.id, rule_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Regra não encontrada.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/open-finance/import", response_model=StatementImportResponse)

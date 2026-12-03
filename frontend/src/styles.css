@@ -845,6 +845,11 @@ a.category-breakdown-row:hover { background: var(--surface-subtle); }
 .statement-imports li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
 .statement-imports li > span { display: grid; flex: 1 1 auto; min-width: 0; }
 .statement-imports small { color: var(--text-secondary); font-size: var(--text-xs); }
+.checkbox-field { display: flex; align-items: flex-start; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); font-weight: 400; line-height: 1.5; cursor: pointer; }
+.checkbox-field input { flex: 0 0 auto; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--primary); }
+.checkbox-field strong { color: var(--text); }
+.category-rule-row small { color: var(--text-secondary); font-size: var(--text-xs); }
+.category-rule-row > span:nth-child(2) { display: grid; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 700px) {
   .statement-import-form { grid-template-columns: 1fr; }
   .lumi-memory-form { min-width: 240px; }

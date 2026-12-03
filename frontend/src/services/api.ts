@@ -13,6 +13,8 @@ import type {
   GoalMovement,
   MovementPage,
   StatementImportResult,
+  CategoryRule,
+  SimilarBankTransactions,
   Recurrence,
   RecurrencePayload,
   MonthlyEvolution,
@@ -320,11 +322,15 @@ export const api = {
     }),
   disconnectOpenFinance: (connectionId: number, deleteData: boolean) =>
     request<{ conexao_id: number; dados_apagados: boolean }>(`/open-finance/connections/${connectionId}?apagar_dados=${deleteData}`, { method: "DELETE" }),
-  setBankTransactionCategory: (bankTransactionId: number, categoryId: number | null) =>
-    request<{ transacao_bancaria_id: number; categoria_id: number | null }>(`/open-finance/bank-transactions/${bankTransactionId}/category`, {
+  setBankTransactionCategory: (bankTransactionId: number, categoryId: number | null, applyToSimilar = false) =>
+    request<{ transacao_bancaria_id: number; categoria_id: number | null; semelhantes_atualizados: number }>(`/open-finance/bank-transactions/${bankTransactionId}/category`, {
       method: "PATCH",
-      body: JSON.stringify({ categoria_id: categoryId }),
+      body: JSON.stringify({ categoria_id: categoryId, aplicar_semelhantes: applyToSimilar }),
     }),
+  getSimilarBankTransactions: (bankTransactionId: number) =>
+    request<SimilarBankTransactions>(`/open-finance/bank-transactions/${bankTransactionId}/similar`),
+  getCategoryRules: () => request<CategoryRule[]>("/categorization-rules"),
+  deleteCategoryRule: (ruleId: number) => request<void>(`/categorization-rules/${ruleId}`, { method: "DELETE" }),
   undoBankReconciliation: (bankTransactionId: number) =>
     request<{ transacao_bancaria_id: number; status: string }>(`/transactions/bank/${bankTransactionId}/reconciliation/undo`, { method: "POST" }),
   /** The file goes as the raw body (OFX or CSV, up to 2 MB). */

@@ -119,6 +119,8 @@ export interface Transaction {
   transacao_bancaria_id?: number | null;
   /** A bank transaction whose category the user changed. */
   categoria_ajustada?: boolean;
+  /** A bank transaction categorized by one of the user's merchant rules. */
+  categoria_regra?: boolean;
   /** An imported refund: a negative expense (reduces spending, never income). */
   estorno?: boolean;
 }
@@ -710,4 +712,21 @@ export interface RecurrencePayload {
   descricao: string;
   dia_do_mes: number;
   data_fim: string | null;
+}
+
+/** "Every line from this merchant goes to this category" (bank/statement lines). */
+export interface CategoryRule {
+  id: number;
+  chave: string;
+  tipo: "entrada" | "saida";
+  categoria_id: number;
+  categoria: string;
+}
+
+/** Lines that share a bank line's merchant (a rule from it would cover them). */
+export interface SimilarBankTransactions {
+  chave: string | null;
+  tipo: "entrada" | "saida" | null;
+  quantidade: number;
+  regra_categoria_id: number | null;
 }

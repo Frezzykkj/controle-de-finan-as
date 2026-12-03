@@ -19,7 +19,7 @@ import { PageHeader } from "../components/ui/PageHeader";
 import { useFlash } from "../components/ui/useFlash";
 import { api } from "../services/api";
 import type { FormEvent } from "react";
-import type { Account, Category, MovementFormValues, Transaction, TransactionSummary, Transfer } from "../types";
+import type { Account, Category, MovementFormValues, SimilarBankTransactions, Transaction, TransactionSummary, Transfer } from "../types";
 import { QUICK_RANGES, matchQuickRange, quickRange } from "../utils/dateRanges.js";
 import { formatCurrency, todayISO } from "../utils/formatters";
 import { keyForAttempt } from "../utils/idempotency.js";
@@ -121,6 +121,8 @@ export function TransactionsPage() {
   const [exporting, setExporting] = useState(false);
   const [recurrenceRefresh, setRecurrenceRefresh] = useState(0);
   const [recategorizing, setRecategorizing] = useState<{ movement: Movement; categoryId: number | null } | null>(null);
+  const [similar, setSimilar] = useState<SimilarBankTransactions | null>(null);
+  const [applyToSimilar, setApplyToSimilar] = useState(true);
   const [prefill, setPrefill] = useState(() => recurrencePrefill(searchParams));
   const [page, setPage] = useState(0);
   const [total, setTotal] = useState(0);
@@ -335,14 +337,32 @@ export function TransactionsPage() {
     }
   }
 
+  const recategorizingId = recategorizing?.movement.id ?? null;
+  useEffect(() => {
+    setSimilar(null);
+    setApplyToSimilar(true);
+    if (recategorizingId === null) return;
+    let active = true;
+    // Secondary: without it the modal still changes this one line.
+    api.getSimilarBankTransactions(recategorizingId)
+      .then((result) => { if (active) setSimilar(result); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [recategorizingId]);
+
+  const canApplyToSimilar = Boolean(similar?.chave) && (similar?.quantidade ?? 0) > 1;
+
   async function saveBankCategory() {
     if (!recategorizing) return;
     try {
       setSaving(true);
       setModalError("");
-      await api.setBankTransactionCategory(recategorizing.movement.id, recategorizing.categoryId);
+      const applyAll = canApplyToSimilar && applyToSimilar;
+      const result = await api.setBankTransactionCategory(recategorizing.movement.id, recategorizing.categoryId, applyAll);
       setRecategorizing(null);
-      success.flash("Categoria atualizada. Relatórios e orçamentos já consideram a mudança.");
+      success.flash(applyAll && result.semelhantes_atualizados > 1
+        ? `Categoria aplicada a ${result.semelhantes_atualizados} lançamentos de ${similar?.chave} e aos próximos extratos.`
+        : "Categoria atualizada. Relatórios e orçamentos já consideram a mudança.");
       await load();
     } catch (err) {
       setModalError(err instanceof Error ? err.message : "Não foi possível mudar a categoria.");
@@ -564,6 +584,12 @@ export function TransactionsPage() {
                 {categories.map((category) => <option key={category.id} value={category.id}>{category.nome}</option>)}
               </select>
             </label>
+            {canApplyToSimilar && similar ? (
+              <label className="checkbox-field">
+                <input checked={applyToSimilar} onChange={(event) => setApplyToSimilar(event.target.checked)} type="checkbox" />
+                <span>Aplicar também aos outros <strong>{similar.quantidade - 1}</strong> {similar.tipo === "entrada" ? "recebimentos" : "gastos"} de <strong>{similar.chave}</strong> e aos próximos extratos</span>
+              </label>
+            ) : null}
             <Button disabled={saving} onClick={() => void saveBankCategory()}>{saving ? "Salvando…" : "Salvar categoria"}</Button>
           </div>
         </Modal>

@@ -137,8 +137,9 @@ class OpenFinanceUserControlTests(unittest.TestCase):
         self.assertEqual(self.a.get("/api/transactions/reconciliation/suggestions").json(), [], "par recusado não volta")
 
         bank_row = next(item["transaction"] for item in self._history() if item["transaction"]["origem"] == "open_finance" and item["transaction"]["tipo"] == "saida")
-        self.assertEqual(bank_row["categoria"], "Outros")
-        changed = self.a.patch(f"/api/open-finance/bank-transactions/{bank_row['id']}/category", headers=csrf_headers(self.a), json={"categoria_id": self.categories["food"]})
+        # "PADARIA" is guessed as food by name; it is still not the user's choice.
+        self.assertEqual((bank_row["categoria"], bank_row["categoria_ajustada"]), ("Alimentação", False))
+        changed =self.a.patch(f"/api/open-finance/bank-transactions/{bank_row['id']}/category", headers=csrf_headers(self.a), json={"categoria_id": self.categories["food"]})
         self.assertEqual(changed.status_code, 200, changed.text)
         bank_row = next(item["transaction"] for item in self._history() if item["transaction"]["id"] == bank_row["id"] and item["transaction"]["origem"] == "open_finance")
         self.assertEqual((bank_row["categoria_id"], bank_row["categoria_ajustada"]), (self.categories["food"], True))

@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, FolderPlus, LockKeyhole, Pencil, Tags, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, FolderPlus, LockKeyhole, Pencil, Tags, Trash2, Wand2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
@@ -13,7 +13,7 @@ import { Feedback } from "../../components/ui/Feedback";
 import { IconButton } from "../../components/ui/IconButton";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { useFlash } from "../../components/ui/useFlash";
-import type { Category } from "../../types";
+import type { Category, CategoryRule } from "../../types";
 
 export function CategoriesPage() {
   const { user } = useAuth();
@@ -27,6 +27,9 @@ export function CategoriesPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
+  const [rules, setRules] = useState<CategoryRule[]>([]);
+  const [rulesLoading, setRulesLoading] = useState(true);
+  const [rulesError, setRulesError] = useState("");
 
   async function load() {
     if (!user) return;
@@ -43,9 +46,42 @@ export function CategoriesPage() {
     }
   }
 
+  async function loadRules() {
+    if (!user) return;
+    try {
+      setRulesLoading(true);
+      setRules(await api.getCategoryRules());
+      setRulesError("");
+    } catch (err) {
+      setRulesError(err instanceof Error ? err.message : "Não foi possível carregar as regras automáticas.");
+    } finally {
+      setRulesLoading(false);
+    }
+  }
+
   useEffect(() => {
     void load();
+    void loadRules();
   }, [user?.id]);
+
+  async function handleDeleteRule(rule: CategoryRule) {
+    const ok = await confirm({
+      title: "Apagar regra",
+      message: <>Os lançamentos de <strong>{rule.chave}</strong> deixam de ir automaticamente para <strong>{rule.categoria}</strong> e voltam à categoria do banco. Você pode criar a regra de novo quando quiser.</>,
+      confirmLabel: "Apagar regra",
+    });
+    if (!ok) return;
+    try {
+      setBusy(true);
+      await api.deleteCategoryRule(rule.id);
+      success.flash("Regra apagada.");
+      await loadRules();
+    } catch (err) {
+      fail(err, "Não foi possível apagar a regra.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function fail(err: unknown, fallback: string) {
     success.clear();
@@ -162,6 +198,32 @@ export function CategoriesPage() {
                     {category.padrao ? (
                       <span aria-label={`${category.nome} é uma categoria padrão`} className="category-system-lock" role="img" title="Categoria padrão"><LockKeyhole aria-hidden="true" size={16} /></span>
                     ) : <IconButton disabled={busy} icon={Trash2} label={`Excluir ${category.nome}`} onClick={() => void handleDelete(category)} tone="danger" />}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <Card as="section" aria-labelledby="category-rules-title" className="category-list-card">
+          <div className="card-heading card-heading-row"><div><span className="section-kicker">Automático</span><h2 id="category-rules-title">Regras de categoria</h2></div><span className="count-badge">{rulesLoading ? "…" : rules.length}</span></div>
+          <p className="field-hint">Valem para lançamentos importados do banco ou de extratos, inclusive os próximos. Para criar uma, mude a categoria de um lançamento em Transações e marque "aplicar também aos outros".</p>
+          {rulesError ? <Feedback onRetry={() => void loadRules()}>{rulesError}</Feedback> : null}
+          {rulesLoading ? (
+            <div className="category-list">{[1, 2].map((item) => <span className="skeleton skeleton-row" key={item} />)}</div>
+          ) : rulesError ? null : rules.length === 0 ? (
+            <EmptyState description="Gastos de supermercado, delivery e assinaturas já são reconhecidos sozinhos. Crie regras para o resto." icon={Wand2} title="Nenhuma regra criada" />
+          ) : (
+            <div className="category-list">
+              {rules.map((rule) => (
+                <div className="category-row category-rule-row" key={rule.id}>
+                  <span className="category-symbol"><Wand2 aria-hidden="true" size={17} /></span>
+                  <span>
+                    <strong>{rule.chave}</strong>
+                    <small>{rule.tipo === "entrada" ? "Recebimentos" : "Gastos"} → {rule.categoria}</small>
+                  </span>
+                  <div className="row-actions">
+                    <IconButton disabled={busy} icon={Trash2} label={`Apagar regra de ${rule.chave}`} onClick={() => void handleDeleteRule(rule)} tone="danger" />
                   </div>
                 </div>
               ))}

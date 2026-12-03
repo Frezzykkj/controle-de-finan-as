@@ -164,11 +164,28 @@ class OpenFinanceDisconnectResponse(BaseModel):
 class BankTransactionCategoryUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     categoria_id: int | None = Field(default=None, ge=1)
+    aplicar_semelhantes: bool = False
 
 
 class BankTransactionCategoryResponse(BaseModel):
     transacao_bancaria_id: int
     categoria_id: int | None
+    semelhantes_atualizados: int = 0
+
+
+class SimilarBankTransactionsResponse(BaseModel):
+    chave: str | None
+    tipo: str | None
+    quantidade: int
+    regra_categoria_id: int | None
+
+
+class CategoryRuleResponse(BaseModel):
+    id: int
+    chave: str
+    tipo: str
+    categoria_id: int
+    categoria: str
 
 
 class StatementImportResponse(BaseModel):

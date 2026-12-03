@@ -24,6 +24,8 @@ from repositories.transacao_repo import (
 from services.categoria_service import obter_categoria
 from services.conta_service import obter_conta_ativa
 from services.finance_validations import limpar_descricao, validar_data_financeira
+from services.regra_categoria_service import mapa_regras
+from utils.categorizacao_extrato import categoria_sugerida, chave_estabelecimento
 from services.open_finance_reconciliation_service import (
     detectar_candidatos_conciliacao_service,
 )
@@ -168,6 +170,7 @@ def _categoria_externa(metadata: dict) -> str:
 def _formatar_transacao_bancaria(
     transacao: tuple,
     categorias: dict[str, tuple[int, str]],
+    regras: dict[tuple[str, str], tuple[int, str, str | None]] | None = None,
 ) -> dict:
     (
         transacao_id,
@@ -187,7 +190,18 @@ def _formatar_transacao_bancaria(
         categoria_usuario_chave,
     ) = transacao
     metadata = _metadata(metadata_raw)
+    # Imported refunds ("estorno"/"reembolso") reduce spending instead of being
+    # income: they become a negative expense, so every total nets them out.
+    estorno = metadata.get("abate_gasto") is True and str(direcao) == "entrada"
+    tipo = "saida" if estorno else str(direcao)
+    valor_exibido = -abs(float(valor)) if estorno else float(valor)
     categoria_chave = _categoria_externa(metadata)
+    chave_loja = chave_estabelecimento(str(descricao))
+    if categoria_chave == "other":
+        # Only when the bank gave nothing better: a careful guess by merchant
+        # name for spending; money coming in already counts as income in every
+        # total, so it is labelled that way too.
+        categoria_chave = categoria_sugerida(chave_loja, tipo) or ("income" if tipo == "entrada" else "other")
     categoria_id, categoria_nome = categorias.get(
         categoria_chave,
         categorias.get("other", (None, "Outros")),
@@ -197,11 +211,13 @@ def _formatar_transacao_bancaria(
         metadata.get("category_id"),
         metadata.get("category_name"),
     ) or metadata.get("neutral") is True
-    # Imported refunds ("estorno"/"reembolso") reduce spending instead of being
-    # income: they become a negative expense, so every total nets them out.
-    estorno = metadata.get("abate_gasto") is True and str(direcao) == "entrada"
-    tipo = "saida" if estorno else str(direcao)
-    valor_exibido = -abs(float(valor)) if estorno else float(valor)
+    regra = (regras or {}).get((chave_loja, tipo)) if chave_loja else None
+    if regra is not None and categoria_usuario_id is None:
+        # The user's rule for this merchant beats the bank and the guess; a
+        # transfer category keeps the line out of totals, any other puts it in.
+        categoria_id, categoria_nome = regra[0], regra[1]
+        categoria_chave = regra[2] or "user_choice"
+        neutra = categoria_chave == "transfers"
     if categoria_usuario_id is not None:
         # The user's choice wins over the bank's category everywhere (history,
         # insights, budgets, Lumi); a transfer category keeps it out of totals.
@@ -228,6 +244,7 @@ def _formatar_transacao_bancaria(
         "conciliada_com_banco": False,
         "neutra": neutra,
         "categoria_ajustada": categoria_usuario_id is not None,
+        "categoria_regra": regra is not None and categoria_usuario_id is None,
         "instituicao_nome": str(instituicao_nome),
         "ultima_sincronizacao_em": (
             str(ultima_sincronizacao_em)
@@ -420,8 +437,9 @@ def listar_transacoes_formatadas(
         _formatar_transacao(transacao)
         for transacao in listar_transacoes(usuario_id, data_inicio, data_fim)
     ]
+    regras = mapa_regras(usuario_id)
     bancarias = [
-        _formatar_transacao_bancaria(transacao, categorias)
+        _formatar_transacao_bancaria(transacao, categorias, regras)
         for transacao in listar_transacoes_bancarias_vinculadas(
             usuario_id,
             data_inicio,

@@ -442,13 +442,27 @@ def desconectar_conexao_service(
     return {"conexao_id": conexao_id, "dados_apagados": apagar_dados}
 
 
-def recategorizar_transacao_bancaria_service(usuario_id: int, transacao_bancaria_id: int, categoria_id: int | None) -> dict:
+def recategorizar_transacao_bancaria_service(
+    usuario_id: int,
+    transacao_bancaria_id: int,
+    categoria_id: int | None,
+    aplicar_semelhantes: bool = False,
+) -> dict:
     if not definir_categoria_transacao_bancaria(transacao_bancaria_id, usuario_id, categoria_id):
         raise OpenFinanceConnectionNotFoundError("Transacao bancaria ou categoria nao encontrada.")
+    semelhantes = 0
+    if aplicar_semelhantes:
+        from services.regra_categoria_service import CategoryRuleError, aplicar_regra_service
+
+        try:
+            semelhantes = aplicar_regra_service(usuario_id, transacao_bancaria_id, categoria_id)
+        except CategoryRuleError:
+            # No merchant name to match: only this line changed (already saved).
+            semelhantes = 0
     try:
         from services.transacao_service import best_effort_evaluate_spending
 
         best_effort_evaluate_spending(usuario_id)
     except Exception:  # noqa: BLE001
         pass
-    return {"transacao_bancaria_id": transacao_bancaria_id, "categoria_id": categoria_id}
+    return {"transacao_bancaria_id": transacao_bancaria_id, "categoria_id": categoria_id, "semelhantes_atualizados": semelhantes}

@@ -4,6 +4,23 @@ Todas as alterações importantes da Nivra serão documentadas neste arquivo. O 
 
 ## [Unreleased]
 
+### Categorização automática dos lançamentos do banco e de extratos (03/12/2026)
+
+- **Regras por estabelecimento**: ao mudar a categoria de um lançamento vindo
+  do banco, "aplicar também aos outros" cria uma regra (ex.: todo gasto em
+  "EMPORIO NEVADA" vai para Mercado). A regra vale para os lançamentos já
+  importados e para os próximos extratos; gastos e recebimentos têm regras
+  separadas e estornos seguem a regra de gastos (abatem a mesma categoria);
+- regras escolhidas para "Transferências" tiram os lançamentos dos totais;
+- **palpites seguros** para gastos sem categoria do banco, por palavra inteira
+  no nome (supermercado, pizzaria, delivery, Spotify, farmácia, pet shop...).
+  Uma escolha do usuário sempre vence o palpite. Recebimentos sem categoria
+  do banco aparecem como Renda, como já contavam nos totais;
+- Configurações > Categorias lista as regras e permite apagá-las (com
+  confirmação); apagar devolve os lançamentos à categoria do banco;
+- nova tabela `regras_categoria` (migração aditiva `f1a2b3c4d5e6`); nenhum
+  dado bancário é reescrito, as regras são aplicadas na leitura.
+
 ### Transações, recorrentes, Lumi e Open Finance (03/12/2026, segunda rodada)
 
 Transações:
