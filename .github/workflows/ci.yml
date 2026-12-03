@@ -136,6 +136,7 @@ jobs:
           tests.test_open_finance_user_controls
           tests.test_statement_rules
           tests.test_category_rules
+          tests.test_statement_balance
       - name: PostgreSQL gates (fresh database each, fictional data only)
         env:
           PGPASSWORD: nivra

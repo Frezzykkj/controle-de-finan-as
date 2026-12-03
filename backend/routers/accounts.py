@@ -7,6 +7,7 @@ from backend.schemas.accounts import (
     AccountResponse,
     AccountStatusUpdate,
     AccountUpdate,
+    StatementBalanceUpdate,
     TransferCreate,
     TransferListItem,
     TransferResponse,
@@ -20,6 +21,8 @@ from services.conta_service import (
     listar_contas_formatadas,
     definir_conta_principal_service,
 )
+from services.civil_date import user_today
+from services.saldo_extrato_service import StatementBalanceError, configurar_saldo_extrato_service
 from services.transferencia_service import (
     TransferConflictError,
     atualizar_transferencia_service,
@@ -85,6 +88,29 @@ def update_account_status(conta_id: int, payload: AccountStatusUpdate, current_u
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/accounts/{conta_id}/statement-balance", response_model=AccountResponse)
+def update_account_statement_balance(
+    conta_id: int, payload: StatementBalanceUpdate, current_user: CurrentUserCsrf,
+) -> AccountResponse:
+    contas = listar_contas_formatadas(current_user.id, incluir_inativas=True)
+    try:
+        configurar_saldo_extrato_service(
+            current_user.id,
+            conta_id,
+            ativo=payload.ativo,
+            saldo_referencia=payload.saldo_referencia,
+            data_referencia=payload.data_referencia,
+            conta_reserva_id=payload.conta_reserva_id,
+            hoje=user_today(current_user.id),
+            contas=contas,
+        )
+    except StatementBalanceError as exc:
+        status_code = 404 if str(exc) == "Conta não encontrada." else 400
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    conta = next(item for item in listar_contas_formatadas(current_user.id, incluir_inativas=True) if int(item["id"]) == conta_id)
+    return AccountResponse(**conta)
 
 
 @router.patch("/accounts/{conta_id}/primary", response_model=AccountResponse)

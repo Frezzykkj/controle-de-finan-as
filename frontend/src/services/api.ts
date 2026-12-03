@@ -301,6 +301,8 @@ export const api = {
     request<Account>("/accounts", { method: "POST", body: JSON.stringify(payload) }),
   updateAccount: (accountId: number, payload: { nome: string; tipo: AccountType; saldo_inicial: number }) =>
     request<Account>(`/accounts/${accountId}`, { method: "PUT", body: JSON.stringify(payload) }),
+  setStatementBalance: (accountId: number, payload: { ativo: boolean; saldo_referencia?: number; data_referencia?: string; conta_reserva_id?: number | null }) =>
+    request<Account>(`/accounts/${accountId}/statement-balance`, { method: "PUT", body: JSON.stringify(payload) }),
   updateAccountStatus: (accountId: number, ativo: boolean) =>
     request<Account>(`/accounts/${accountId}/status`, { method: "PATCH", body: JSON.stringify({ ativo }) }),
   setPrimaryAccount: (accountId: number) => request<Account>(`/accounts/${accountId}/primary`, { method: "PATCH" }),

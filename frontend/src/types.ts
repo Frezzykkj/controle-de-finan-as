@@ -219,6 +219,15 @@ export interface Account {
   conta_externa_id: number | null;
   instituicao_nome: string | null;
   ultima_sincronizacao_em: string | null;
+  /** Set when the balance follows the imported statements. */
+  saldo_extrato?: StatementBalance | null;
+}
+
+export interface StatementBalance {
+  saldo_referencia: number;
+  data_referencia: string;
+  /** Savings account that receives the statement's RDB moves. */
+  conta_reserva_id: number | null;
 }
 
 export interface OpenFinanceConnection {

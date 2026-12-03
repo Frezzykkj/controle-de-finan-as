@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from services.civil_date import user_today
+from services.saldo_extrato_service import configuracoes, saldos_pelo_extrato
 from repositories.conta_repo import (
     alterar_status_conta,
     atualizar_conta,
@@ -78,12 +79,31 @@ def criar_conta_service(
     }
 
 
+def _com_saldo_extrato(usuario_id: int, hoje, contas: list[tuple]) -> list[tuple]:
+    """Accounts that follow their statements get that balance (index 6)."""
+    saldos = saldos_pelo_extrato(usuario_id, hoje)
+    if not saldos:
+        return contas
+    return [
+        (*conta[:6], saldos[int(conta[0])], *conta[7:]) if int(conta[0]) in saldos else conta
+        for conta in contas
+    ]
+
+
 def listar_contas_formatadas(usuario_id: int, incluir_inativas: bool = False) -> list[dict]:
     hoje = user_today(usuario_id)
     contas = [
         _formatar_conta(conta)
-        for conta in listar_contas_com_saldo(usuario_id, hoje, incluir_inativas)
+        for conta in _com_saldo_extrato(usuario_id, hoje, listar_contas_com_saldo(usuario_id, hoje, incluir_inativas))
     ]
+    config = configuracoes(usuario_id)
+    for conta in contas:
+        dados = config.get(int(conta["id"]))
+        conta["saldo_extrato"] = None if dados is None else {
+            "saldo_referencia": float(dados["saldo_referencia"]),
+            "data_referencia": dados["data_referencia"].isoformat(),
+            "conta_reserva_id": dados["conta_reserva_id"],
+        }
     usos = obter_uso_contas(usuario_id, hoje)
     total_usos = sum(usos.values())
     maior_uso = max(usos.values(), default=0)
@@ -95,7 +115,9 @@ def listar_contas_formatadas(usuario_id: int, incluir_inativas: bool = False) ->
 
 
 def obter_conta(conta_id: int, usuario_id: int, somente_ativa: bool = True) -> tuple | None:
-    return buscar_conta_por_id(conta_id, usuario_id, user_today(usuario_id), somente_ativa)
+    hoje = user_today(usuario_id)
+    conta = buscar_conta_por_id(conta_id, usuario_id, hoje, somente_ativa)
+    return None if conta is None else _com_saldo_extrato(usuario_id, hoje, [conta])[0]
 
 
 def obter_conta_ativa(conta_id: int, usuario_id: int) -> tuple | None:

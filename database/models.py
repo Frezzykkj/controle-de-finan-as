@@ -440,6 +440,21 @@ recorrencias = Table(
 )
 Index("ix_recorrencias_usuario_ativa", recorrencias.c.usuario_id, recorrencias.c.ativa)
 
+# "This account's balance follows its imported statements": the real balance
+# on a reference date, plus every statement line after it. conta_reserva_id is
+# the savings account that receives the statement's internal RDB moves.
+saldo_extrato_contas = Table(
+    "saldo_extrato_contas", metadata,
+    Column("conta_id", ForeignKey("contas.id", ondelete="CASCADE"), primary_key=True),
+    Column("usuario_id", ForeignKey("usuarios.id", ondelete="CASCADE"), nullable=False),
+    Column("saldo_referencia", money, nullable=False),
+    Column("data_referencia", Date, nullable=False),
+    Column("conta_reserva_id", ForeignKey("contas.id", ondelete="SET NULL")),
+    Column("atualizado_em", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint("conta_reserva_id IS NULL OR conta_reserva_id <> conta_id", name="ck_saldo_extrato_reserva_diferente"),
+)
+Index("ix_saldo_extrato_contas_usuario", saldo_extrato_contas.c.usuario_id)
+
 # "Every statement line from this merchant goes to this category": applied when
 # bank/statement lines are listed, so past and future imports follow the rule.
 regras_categoria = Table(

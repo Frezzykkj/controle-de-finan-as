@@ -4,6 +4,20 @@ Todas as alterações importantes da Nivra serão documentadas neste arquivo. O 
 
 ## [Unreleased]
 
+### Saldo pelo extrato e caixinha automática (03/12/2026)
+
+- **Saldo pelo extrato** (Editar conta): saldo real numa data + lançamentos do
+  extrato depois dela + lançamentos manuais mais novos que o último extrato.
+  O que já está no extrato não conta duas vezes; desligar volta ao cálculo
+  antigo. Contas ligadas a banco conectado continuam com o saldo do banco;
+- **caixinha ligada**: as "Aplicação RDB"/"Resgate RDB" do extrato movem o
+  saldo entre a conta e a caixinha escolhida. Uma caixinha sem configuração
+  começa do saldo que já mostrava;
+- nova tabela `saldo_extrato_contas` (migração aditiva `a2b3c4d5e6f7`);
+- textos: o cartão de importação explica quando o extrato muda o saldo; a
+  opção de regra de categoria usa singular quando há só mais um lançamento;
+  a caixa de seleção fica alinhada ao texto.
+
 ### Categorização automática dos lançamentos do banco e de extratos (03/12/2026)
 
 - **Regras por estabelecimento**: ao mudar a categoria de um lançamento vindo

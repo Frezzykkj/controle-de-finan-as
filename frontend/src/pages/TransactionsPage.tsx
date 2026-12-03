@@ -587,7 +587,9 @@ export function TransactionsPage() {
             {canApplyToSimilar && similar ? (
               <label className="checkbox-field">
                 <input checked={applyToSimilar} onChange={(event) => setApplyToSimilar(event.target.checked)} type="checkbox" />
-                <span>Aplicar também aos outros <strong>{similar.quantidade - 1}</strong> {similar.tipo === "entrada" ? "recebimentos" : "gastos"} de <strong>{similar.chave}</strong> e aos próximos extratos</span>
+                <span>Aplicar também {similar.quantidade === 2
+                  ? <>ao outro {similar.tipo === "entrada" ? "recebimento" : "gasto"}</>
+                  : <>aos outros <strong>{similar.quantidade - 1}</strong> {similar.tipo === "entrada" ? "recebimentos" : "gastos"}</>} de <strong>{similar.chave}</strong> e aos próximos extratos</span>
               </label>
             ) : null}
             <Button disabled={saving} onClick={() => void saveBankCategory()}>{saving ? "Salvando…" : "Salvar categoria"}</Button>

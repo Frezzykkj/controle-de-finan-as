@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -26,6 +26,22 @@ class AccountStatusUpdate(BaseModel):
     ativo: bool
 
 
+class StatementBalanceInfo(BaseModel):
+    saldo_referencia: float
+    data_referencia: str
+    conta_reserva_id: int | None = None
+
+
+class StatementBalanceUpdate(BaseModel):
+    """Balance follows the imported statements from a real balance on a date."""
+
+    model_config = ConfigDict(extra="forbid")
+    ativo: bool
+    saldo_referencia: Money | None = None
+    data_referencia: date | None = None
+    conta_reserva_id: int | None = Field(default=None, ge=1)
+
+
 class AccountResponse(BaseModel):
     id: int
     nome: str
@@ -40,6 +56,7 @@ class AccountResponse(BaseModel):
     conta_externa_id: int | None = None
     instituicao_nome: str | None = None
     ultima_sincronizacao_em: datetime | None = None
+    saldo_extrato: StatementBalanceInfo | None = None
 
 
 class TransferPayload(BaseModel):

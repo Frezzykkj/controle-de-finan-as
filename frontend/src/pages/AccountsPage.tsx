@@ -46,6 +46,10 @@ export function AccountsPage() {
   const [editName, setEditName] = useState("");
   const [editType, setEditType] = useState<AccountType>("digital");
   const [editInitialBalance, setEditInitialBalance] = useState(0);
+  const [statementOn, setStatementOn] = useState(false);
+  const [statementBalance, setStatementBalance] = useState(0);
+  const [statementDate, setStatementDate] = useState(today);
+  const [statementBox, setStatementBox] = useState(0);
   const [sourceId, setSourceId] = useState(0);
   const [destinationId, setDestinationId] = useState(0);
   const [transferValue, setTransferValue] = useState(0);
@@ -123,6 +127,19 @@ export function AccountsPage() {
     setEditName(account.nome);
     setEditType(account.tipo);
     setEditInitialBalance(account.saldo_inicial);
+    setStatementOn(Boolean(account.saldo_extrato));
+    setStatementBalance(account.saldo_extrato?.saldo_referencia ?? account.saldo_atual);
+    setStatementDate(account.saldo_extrato?.data_referencia ?? today);
+    setStatementBox(account.saldo_extrato?.conta_reserva_id ?? 0);
+  }
+
+  function statementChanged(account: Account) {
+    const current = account.saldo_extrato;
+    if (!statementOn) return Boolean(current);
+    return !current
+      || current.saldo_referencia !== statementBalance
+      || current.data_referencia !== statementDate
+      || (current.conta_reserva_id ?? 0) !== statementBox;
   }
 
   async function handleEditAccount(event: FormEvent<HTMLFormElement>) {
@@ -131,6 +148,11 @@ export function AccountsPage() {
     try {
       setSavingAccount(true);
       await api.updateAccount(editingAccount.id, { nome: editName, tipo: editType, saldo_inicial: editInitialBalance });
+      if (editingAccount.origem !== "open_finance" && statementChanged(editingAccount)) {
+        await api.setStatementBalance(editingAccount.id, statementOn
+          ? { ativo: true, saldo_referencia: statementBalance, data_referencia: statementDate, conta_reserva_id: statementBox || null }
+          : { ativo: false });
+      }
       setEditingAccount(null);
       success.flash("Conta atualizada e saldo recalculado.");
       await load();
@@ -241,6 +263,7 @@ export function AccountsPage() {
               <IconButton icon={Power} label={`${account.ativo ? "Desativar" : "Reativar"} ${account.nome}`} onClick={() => void toggleAccount(account)} size={15} tone={account.ativo ? "danger" : "neutral"} />
             </span>
             {account.percentual_uso > 0 ? <small className="account-usage">{account.percentual_uso.toLocaleString("pt-BR")}% das movimentações dos últimos 90 dias{account.mais_utilizada ? " · mais utilizada" : ""}</small> : null}
+            {account.saldo_extrato ? <small className="account-source">Saldo pelo extrato desde {formatDate(account.saldo_extrato.data_referencia)}{account.saldo_extrato.conta_reserva_id ? ` · caixinha: ${accounts.find((item) => item.id === account.saldo_extrato?.conta_reserva_id)?.nome ?? "outra conta"}` : ""}</small> : null}
             {account.origem === "open_finance" ? <small className="account-source">Saldo atualizado pelo banco · {account.instituicao_nome ?? "Open Finance"}{account.ultima_sincronizacao_em ? ` · ${formatDateTime(account.ultima_sincronizacao_em)}` : ""}</small> : null}
           </Card>
         ))}
@@ -308,8 +331,32 @@ export function AccountsPage() {
           <form className="form-grid" onSubmit={handleEditAccount}>
             <label>Nome<input autoFocus maxLength={80} onChange={(event) => setEditName(event.target.value)} required value={editName} /></label>
             <label>Tipo<select onChange={(event) => setEditType(event.target.value as AccountType)} value={editType}>{Object.entries(accountTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-            <label>Saldo inicial<input disabled={editingAccount.origem === "open_finance"} onChange={(event) => setEditInitialBalance(Number(event.target.value))} step="0.01" type="number" value={editInitialBalance} /></label>
-            <small className="field-hint">{editingAccount.origem === "open_finance" ? "O saldo atual é informado pelo banco e atualizado pela sincronização." : "Alterar o saldo inicial recalcula o saldo atual mantendo as movimentações registradas."}</small>
+            <label>Saldo inicial<input disabled={editingAccount.origem === "open_finance" || statementOn} onChange={(event) => setEditInitialBalance(Number(event.target.value))} step="0.01" type="number" value={editInitialBalance} /></label>
+            <small className="field-hint">{editingAccount.origem === "open_finance" ? "O saldo atual é informado pelo banco e atualizado pela sincronização." : statementOn ? "Com o saldo pelo extrato, o saldo inicial não é usado." : "Alterar o saldo inicial recalcula o saldo atual mantendo as movimentações registradas."}</small>
+            {editingAccount.origem !== "open_finance" ? (
+              <fieldset className="statement-balance-fields">
+                <legend>Saldo pelo extrato</legend>
+                <label className="checkbox-field">
+                  <input checked={statementOn} onChange={(event) => setStatementOn(event.target.checked)} type="checkbox" />
+                  <span>Calcular o saldo pelos extratos importados</span>
+                </label>
+                {statementOn ? (
+                  <>
+                    <div className="statement-balance-row">
+                      <label>Saldo real<input onChange={(event) => setStatementBalance(Number(event.target.value))} required step="0.01" type="number" value={statementBalance} /></label>
+                      <label>Em<input max={today} onChange={(event) => setStatementDate(event.target.value)} required type="date" value={statementDate} /></label>
+                    </div>
+                    <label>Caixinha (aplicações e resgates RDB)
+                      <select onChange={(event) => setStatementBox(Number(event.target.value))} value={statementBox}>
+                        <option value={0}>Nenhuma</option>
+                        {accounts.filter((item) => item.ativo && item.id !== editingAccount.id).map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}
+                      </select>
+                    </label>
+                    <small className="field-hint">Saldo = saldo real na data + lançamentos do extrato depois dela + lançamentos manuais mais novos que o último extrato. O que já está no extrato não conta duas vezes.</small>
+                  </>
+                ) : null}
+              </fieldset>
+            ) : null}
             <Button disabled={savingAccount || !editName.trim()} type="submit">{savingAccount ? "Salvando..." : "Salvar alterações"}</Button>
           </form>
         </Modal>

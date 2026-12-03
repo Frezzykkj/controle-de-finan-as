@@ -102,7 +102,7 @@ export function StatementImportCard({ accounts, onImported }: StatementImportCar
       <div className="card-heading">
         <span className="section-kicker">Gratuito</span>
         <h2 id="statement-import-title">Importar extrato (OFX ou CSV)</h2>
-        <p className="field-hint">Exporte o extrato no app do seu banco e traga para a Nivra. Os lançamentos passam pela mesma revisão de correspondências e não mudam o saldo da conta.</p>
+        <p className="field-hint">Exporte o extrato no app do seu banco e traga para a Nivra. Os lançamentos passam pela mesma revisão de correspondências. O saldo da conta só segue o extrato se você ativar "Saldo pelo extrato" ao editar a conta.</p>
       </div>
       {error ? <Feedback onDismiss={() => setError("")}>{error}</Feedback> : null}
       {message ? <Feedback onDismiss={() => setMessage("")} tone="success">{message}</Feedback> : null}

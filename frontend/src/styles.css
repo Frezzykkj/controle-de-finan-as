@@ -845,9 +845,12 @@ a.category-breakdown-row:hover { background: var(--surface-subtle); }
 .statement-imports li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
 .statement-imports li > span { display: grid; flex: 1 1 auto; min-width: 0; }
 .statement-imports small { color: var(--text-secondary); font-size: var(--text-xs); }
-.checkbox-field { display: flex; align-items: flex-start; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); font-weight: 400; line-height: 1.5; cursor: pointer; }
-.checkbox-field input { flex: 0 0 auto; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--primary); }
+.checkbox-field, .form-grid .checkbox-field { display: flex; flex-direction: row; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); font-weight: 400; line-height: 1.5; cursor: pointer; }
+.checkbox-field input, .form-grid .checkbox-field input { flex: 0 0 auto; width: 18px; height: 18px; margin: 0; accent-color: var(--primary); }
 .checkbox-field strong { color: var(--text); }
+.statement-balance-fields { display: grid; gap: var(--space-3); min-width: 0; margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.statement-balance-fields legend { padding: 0 var(--space-1); color: var(--text); font-size: var(--text-sm); font-weight: 600; }
+.statement-balance-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); }
 .category-rule-row small { color: var(--text-secondary); font-size: var(--text-xs); }
 .category-rule-row > span:nth-child(2) { display: grid; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 700px) {
