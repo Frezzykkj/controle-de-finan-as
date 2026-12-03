@@ -2,14 +2,27 @@ from database.connection import get_connection
 from repositories.categoria_repo import criar_categorias_padrao
 from utils.security import hash_senha
 
-def cadastrar_usuario(usuario: str, email: str, senha: str, tipo_perfil: str):
+def cadastrar_usuario(
+    usuario: str,
+    email: str,
+    senha: str,
+    tipo_perfil: str,
+    fuso_horario: str | None = None,
+):
     conn = get_connection()
     try:
-        resultado = conn.execute("""
-            INSERT INTO usuarios (usuario, email, senha, tipo_perfil)
-            VALUES (?, ?, ?, ?)
-            RETURNING id
-        """, (usuario, email, hash_senha(senha), tipo_perfil)).fetchone()
+        if fuso_horario is None:
+            resultado = conn.execute("""
+                INSERT INTO usuarios (usuario, email, senha, tipo_perfil)
+                VALUES (?, ?, ?, ?)
+                RETURNING id
+            """, (usuario, email, hash_senha(senha), tipo_perfil)).fetchone()
+        else:
+            resultado = conn.execute("""
+                INSERT INTO usuarios (usuario, email, senha, tipo_perfil, fuso_horario)
+                VALUES (?, ?, ?, ?, ?)
+                RETURNING id
+            """, (usuario, email, hash_senha(senha), tipo_perfil, fuso_horario)).fetchone()
         usuario_id = int(resultado[0])
         criar_categorias_padrao(conn, usuario_id)
         conn.commit()
@@ -106,6 +119,33 @@ def atualizar_senha_e_revogar_acessos(
             (agora, usuario_id),
         )
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def buscar_fuso_horario(usuario_id: int) -> str | None:
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT fuso_horario FROM usuarios WHERE id = ?", (usuario_id,)
+        ).fetchone()
+        return str(row[0]) if row and row[0] else None
+    finally:
+        conn.close()
+
+
+def atualizar_fuso_horario(usuario_id: int, fuso_horario: str) -> bool:
+    conn = get_connection()
+    try:
+        cursor = conn.execute(
+            "UPDATE usuarios SET fuso_horario = ? WHERE id = ?",
+            (fuso_horario, usuario_id),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
     except Exception:
         conn.rollback()
         raise

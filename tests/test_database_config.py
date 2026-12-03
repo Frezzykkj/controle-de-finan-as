@@ -81,6 +81,54 @@ class DatabaseConfigTests(unittest.TestCase):
         self.assertEqual(len(first), 12)
         self.assertNotIn("secret", first)
 
+    def test_preview_recusa_banco_de_production(self):
+        production_url = "postgresql://app:secret@ep-prod.neon.tech/nivra"
+        with patch.dict(os.environ, {"APP_ENV": "production", "DATABASE_URL": production_url}, clear=True):
+            production_fingerprint = database_target_fingerprint()
+
+        for vercel_env in ("preview", "development"):
+            with self.subTest(vercel_env=vercel_env), patch.dict(
+                os.environ,
+                {
+                    "APP_ENV": "production",
+                    "VERCEL_ENV": vercel_env,
+                    "DATABASE_URL": production_url,
+                    "PRODUCTION_DATABASE_FINGERPRINT": production_fingerprint,
+                },
+                clear=True,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "banco de Production"):
+                    get_database_url()
+                with self.assertRaisesRegex(RuntimeError, "banco de Production"):
+                    get_database_url(migration=True)
+
+    def test_preview_com_banco_proprio_e_production_seguem_normais(self):
+        production_url = "postgresql://app:secret@ep-prod.neon.tech/nivra"
+        with patch.dict(os.environ, {"APP_ENV": "production", "DATABASE_URL": production_url}, clear=True):
+            production_fingerprint = database_target_fingerprint()
+
+        with patch.dict(
+            os.environ,
+            {
+                "VERCEL_ENV": "preview",
+                "DATABASE_URL": "postgresql://app:secret@ep-preview.neon.tech/nivra",
+                "PRODUCTION_DATABASE_FINGERPRINT": production_fingerprint,
+            },
+            clear=True,
+        ):
+            self.assertIn("ep-preview", get_database_url())
+        with patch.dict(
+            os.environ,
+            {
+                "APP_ENV": "production",
+                "VERCEL_ENV": "production",
+                "DATABASE_URL": production_url,
+                "PRODUCTION_DATABASE_FINGERPRINT": production_fingerprint,
+            },
+            clear=True,
+        ):
+            self.assertIn("ep-prod", get_database_url())
+
 
 if __name__ == "__main__":
     unittest.main()

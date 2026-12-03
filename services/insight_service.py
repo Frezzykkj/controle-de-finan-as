@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 
+from services.civil_date import user_today
 from repositories.categoria_repo import listar_categorias
 from repositories.insight_repo import listar_compras_cartao_periodo
 from services.cartao_service import listar_cartoes_formatados, listar_faturas_service
@@ -462,7 +463,7 @@ def _attention_items(
             "code": "no_activity",
             "severity": "info",
             "title": "Tudo pronto para começar",
-            "description": "Registre uma movimentação ou conecte uma conta para receber análises automáticas.",
+            "description": "Registre uma transação ou conecte uma conta para receber análises automáticas.",
             "reason": "Não existem receitas ou despesas no período analisado.",
             "action_label": "Adicionar transação",
             "action_path": "/transactions?new=1#new-transaction",
@@ -475,7 +476,7 @@ def _attention_items(
             "title": "Seus gastos passaram das entradas",
             "description": f"A diferença no período é de {_format_brl(abs(savings))}.",
             "reason": "As despesas registradas são maiores que as receitas.",
-            "action_label": "Ver movimentações",
+            "action_label": "Ver transações",
             "action_path": "/transactions",
         })
 
@@ -486,7 +487,7 @@ def _attention_items(
             "title": "Compromissos conhecidos deixam o mês negativo",
             "description": f"A projeção conhecida termina em {_format_brl(_money(projected['savings']))}.",
             "reason": "O cálculo soma ao realizado somente movimentações futuras já registradas.",
-            "action_label": "Ver movimentações",
+            "action_label": "Ver transações",
             "action_path": "/transactions",
         })
 
@@ -523,7 +524,7 @@ def _attention_items(
             "title": "Um gasto ficou fora do padrão",
             "description": item["reason"],
             "reason": f"A comparação usa somente {item['sample_size']} despesas anteriores e uma mediana robusta.",
-            "action_label": "Ver movimentações",
+            "action_label": "Ver transações",
             "action_path": "/transactions",
         })
 
@@ -702,7 +703,7 @@ def obter_insights_financeiros_service(
         requested_end = date.fromisoformat(data_fim)
     except (TypeError, ValueError) as exc:
         raise ValueError("Informe um período válido para os insights.") from exc
-    reference = hoje or date.today()
+    reference = hoje or user_today(usuario_id)
     effective_end = min(requested_end, reference)
     if requested_start > effective_end:
         raise ValueError("A data inicial deve ser anterior ou igual à data final efetiva.")
@@ -727,6 +728,9 @@ def obter_insights_financeiros_service(
     ]
     expense_categories = _category_totals(entries, "saida")
     income_categories = _category_totals(entries, "entrada")
+    # Totals for the "Gastos por categoria" chart: top 5 plus everything else.
+    expense_total = sum((_money(item["total"]) for item in expense_categories), Decimal("0.00"))
+    other_expense_total = sum((_money(item["total"]) for item in expense_categories[5:]), Decimal("0.00"))
     anomaly_history_start = _shift_month(requested_start, -ANOMALY_HISTORY_MONTHS)
     anomaly_entries = [
         entry
@@ -782,6 +786,9 @@ def obter_insights_financeiros_service(
         },
         "comparison": comparison,
         "top_expense_categories": expense_categories[:5],
+        "expense_total": float(expense_total),
+        "other_expense_total": float(other_expense_total),
+        "other_expense_category_count": max(0, len(expense_categories) - 5),
         "top_income_categories": income_categories[:5],
         "unusual_expenses": unusual,
         "recurring_expenses": recurrences,

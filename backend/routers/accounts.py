@@ -21,6 +21,7 @@ from services.conta_service import (
     definir_conta_principal_service,
 )
 from services.transferencia_service import (
+    TransferConflictError,
     atualizar_transferencia_service,
     criar_transferencia_service,
     deletar_transferencia_service,
@@ -115,8 +116,11 @@ def create_transfer(payload: TransferCreate, current_user: CurrentUserCsrf) -> T
                 payload.descricao,
                 payload.data,
                 current_user.id,
+                payload.idempotency_key,
             )
         )
+    except TransferConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

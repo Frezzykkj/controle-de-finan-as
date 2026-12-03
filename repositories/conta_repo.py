@@ -3,28 +3,33 @@ from datetime import date, timedelta
 from database.connection import get_connection
 
 
+# Every query embedding this SQL must join `(SELECT ? AS hoje) ref`, where
+# hoje is the user's civil date (services.civil_date), never CURRENT_DATE.
 SALDO_ATUAL_SQL = """
     c.saldo_inicial
     + COALESCE((
         SELECT SUM(CASE WHEN t.tipo = 'entrada' THEN t.valor ELSE -t.valor END)
         FROM transacoes t
         WHERE t.conta_id = c.id AND t.usuario_id = c.usuario_id
-          AND t.data <= CURRENT_DATE
+          AND t.data <= ref.hoje
     ), 0)
     + COALESCE((
         SELECT SUM(tr.valor)
         FROM transferencias tr
         WHERE tr.conta_destino_id = c.id AND tr.usuario_id = c.usuario_id
+          AND tr.data <= ref.hoje
     ), 0)
     - COALESCE((
         SELECT SUM(tr.valor)
         FROM transferencias tr
         WHERE tr.conta_origem_id = c.id AND tr.usuario_id = c.usuario_id
+          AND tr.data <= ref.hoje
     ), 0)
     - COALESCE((
         SELECT SUM(pf.valor)
         FROM pagamentos_fatura pf
         WHERE pf.conta_id = c.id AND pf.usuario_id = c.usuario_id
+          AND pf.data <= ref.hoje
     ), 0)
 """
 
@@ -54,7 +59,9 @@ def criar_conta(nome: str, tipo: str, saldo_inicial: float, usuario_id: int) -> 
         conn.close()
 
 
-def listar_contas_com_saldo(usuario_id: int, incluir_inativas: bool = False) -> list[tuple]:
+def listar_contas_com_saldo(
+    usuario_id: int, hoje: date, incluir_inativas: bool = False
+) -> list[tuple]:
     conn = get_connection()
     try:
         filtro_ativo = "" if incluir_inativas else "AND c.ativo = TRUE"
@@ -65,19 +72,20 @@ def listar_contas_com_saldo(usuario_id: int, incluir_inativas: bool = False) -> 
                    ce.id AS conta_externa_id, cb.instituicao_nome,
                    cb.ultima_sincronizacao_em
             FROM contas c
+            CROSS JOIN (SELECT ? AS hoje) ref
             LEFT JOIN contas_bancarias_externas ce ON ce.conta_nivra_id = c.id
             LEFT JOIN conexoes_bancarias cb ON cb.id = ce.conexao_id
             WHERE c.usuario_id = ? {filtro_ativo}
             ORDER BY c.ativo DESC, c.principal DESC, LOWER(c.nome)
             """,
-            (usuario_id,),
+            (hoje, usuario_id),
         ).fetchall()
     finally:
         conn.close()
 
 
 def buscar_conta_por_id(
-    conta_id: int, usuario_id: int, somente_ativa: bool = True
+    conta_id: int, usuario_id: int, hoje: date, somente_ativa: bool = True
 ) -> tuple | None:
     conn = get_connection()
     try:
@@ -89,11 +97,12 @@ def buscar_conta_por_id(
                    ce.id AS conta_externa_id, cb.instituicao_nome,
                    cb.ultima_sincronizacao_em
             FROM contas c
+            CROSS JOIN (SELECT ? AS hoje) ref
             LEFT JOIN contas_bancarias_externas ce ON ce.conta_nivra_id = c.id
             LEFT JOIN conexoes_bancarias cb ON cb.id = ce.conexao_id
             WHERE c.id = ? AND c.usuario_id = ? {filtro_ativo}
             """,
-            (conta_id, usuario_id),
+            (hoje, conta_id, usuario_id),
         ).fetchone()
     finally:
         conn.close()
@@ -167,32 +176,32 @@ def definir_conta_principal(conta_id: int, usuario_id: int) -> bool:
         conn.close()
 
 
-def obter_uso_contas(usuario_id: int) -> dict[int, int]:
+def obter_uso_contas(usuario_id: int, hoje: date) -> dict[int, int]:
     conn = get_connection()
     try:
-        inicio_periodo = date.today() - timedelta(days=90)
+        inicio_periodo = hoje - timedelta(days=90)
         linhas = conn.execute(
             """
             WITH usos AS (
                 SELECT conta_id AS conta_id, COUNT(*) AS quantidade
                 FROM transacoes
                 WHERE usuario_id = ? AND conta_id IS NOT NULL
-                  AND data >= ?
+                  AND data >= ? AND data <= ?
                 GROUP BY conta_id
                 UNION ALL
                 SELECT conta_origem_id, COUNT(*)
                 FROM transferencias
-                WHERE usuario_id = ? AND data >= ?
+                WHERE usuario_id = ? AND data >= ? AND data <= ?
                 GROUP BY conta_origem_id
                 UNION ALL
                 SELECT conta_destino_id, COUNT(*)
                 FROM transferencias
-                WHERE usuario_id = ? AND data >= ?
+                WHERE usuario_id = ? AND data >= ? AND data <= ?
                 GROUP BY conta_destino_id
                 UNION ALL
                 SELECT conta_id, COUNT(*)
                 FROM pagamentos_fatura
-                WHERE usuario_id = ? AND data >= ?
+                WHERE usuario_id = ? AND data >= ? AND data <= ?
                 GROUP BY conta_id
             )
             SELECT conta_id, SUM(quantidade)
@@ -200,10 +209,10 @@ def obter_uso_contas(usuario_id: int) -> dict[int, int]:
             GROUP BY conta_id
             """,
             (
-                usuario_id, inicio_periodo,
-                usuario_id, inicio_periodo,
-                usuario_id, inicio_periodo,
-                usuario_id, inicio_periodo,
+                usuario_id, inicio_periodo, hoje,
+                usuario_id, inicio_periodo, hoje,
+                usuario_id, inicio_periodo, hoje,
+                usuario_id, inicio_periodo, hoje,
             ),
         ).fetchall()
         return {int(conta_id): int(quantidade) for conta_id, quantidade in linhas}

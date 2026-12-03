@@ -260,3 +260,37 @@ def enviar_redefinicao_senha(recipient: str, token: str) -> None:
             idempotency_key=f"reset-{hash_token(token)}",
         )
     )
+
+
+def enviar_aviso_cadastro_existente(recipient: str) -> None:
+    """Tell the owner that someone tried to sign up with their address.
+
+    Carries no token: it only points to sign-in and password recovery, so a
+    forwarded or intercepted copy grants nothing.
+    """
+    link = f"{_public_url()}/forgot-password"
+    _get_provider().send(
+        EmailMessage(
+            recipient=recipient,
+            subject="Tentativa de cadastro com seu e-mail na Nivra",
+            text=(
+                "Alguém tentou criar uma conta com seu e-mail\n\n"
+                "Seu e-mail já tem uma conta na Nivra, então nenhuma conta nova foi criada.\n\n"
+                "Se foi você, entre normalmente ou recupere sua senha:\n"
+                f"{link}\n\n"
+                "Se não foi você, nenhuma ação é necessária. Sua conta continua protegida."
+            ),
+            html=_transactional_html(
+                title="Tentativa de cadastro com seu e-mail",
+                introduction=(
+                    "Seu e-mail já tem uma conta na Nivra, então nenhuma conta nova foi criada. "
+                    "Se foi você, entre normalmente ou recupere sua senha."
+                ),
+                action_label="Recuperar acesso",
+                link=link,
+                expiration_notice="Este aviso não contém link de acesso e não expira.",
+                security_notice="Se não foi você, nenhuma ação é necessária. Sua conta continua protegida.",
+            ),
+            idempotency_key=f"signup-existing-{hash_token(recipient.strip().lower())}",
+        )
+    )

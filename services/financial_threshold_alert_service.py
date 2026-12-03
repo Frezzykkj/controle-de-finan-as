@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from services.civil_date import user_today
 from repositories.financial_alert_state_repo import (
     advance_financial_alert_state,
     list_financial_alert_states,
@@ -213,27 +214,12 @@ class FinancialThresholdAlertService:
             return ThresholdAlertResult()
         result = ThresholdAlertResult()
         preferences = notification_preference_service.get_effective(usuario_id)
-        budget_states = list_financial_alert_states(usuario_id, "budget")
-        period = reference.strftime("%Y-%m")
-        for budget in list_budgets_service(usuario_id, period, today=reference):
-            milestone = _highest_milestone(
-                Decimal(str(budget["usage_percentage"])), BUDGET_THRESHOLDS
-            )
-            key = (int(budget["id"]), str(budget["period"]))
-            event = _budget_event(budget, milestone) if milestone else None
-            if event is None and key not in budget_states and baseline_missing:
-                advance_financial_alert_state(usuario_id, "budget", key[0], key[1], 0)
-                result.evaluated += 1
-                result.baselined += 1
-            else:
-                result.merge(self._process(
-                    usuario_id,
-                    event,
-                    current_milestone=milestone,
-                    previous_milestone=budget_states.get(key),
-                    baseline_missing=baseline_missing,
-                    preferences=preferences,
-                ))
+        result.merge(self._evaluate_budgets(
+            usuario_id,
+            reference=reference,
+            baseline_missing=baseline_missing,
+            preferences=preferences,
+        ))
         goal_states = list_financial_alert_states(usuario_id, "goal")
         for goal in list_goals_service(usuario_id, include_archived=False, today=reference):
             milestone = _highest_milestone(
@@ -255,6 +241,58 @@ class FinancialThresholdAlertService:
                     preferences=preferences,
                 ))
         return result
+
+    def _evaluate_budgets(
+        self,
+        usuario_id: int,
+        *,
+        reference: date,
+        baseline_missing: bool,
+        preferences: dict[str, bool],
+    ) -> ThresholdAlertResult:
+        result = ThresholdAlertResult()
+        budget_states = list_financial_alert_states(usuario_id, "budget")
+        period = reference.strftime("%Y-%m")
+        for budget in list_budgets_service(usuario_id, period, today=reference):
+            milestone = _highest_milestone(
+                Decimal(str(budget["usage_percentage"])), BUDGET_THRESHOLDS
+            )
+            key = (int(budget["id"]), str(budget["period"]))
+            event = _budget_event(budget, milestone) if milestone else None
+            if event is None and key not in budget_states and baseline_missing:
+                advance_financial_alert_state(usuario_id, "budget", key[0], key[1], 0)
+                result.evaluated += 1
+                result.baselined += 1
+            else:
+                result.merge(self._process(
+                    usuario_id,
+                    event,
+                    current_milestone=milestone,
+                    previous_milestone=budget_states.get(key),
+                    baseline_missing=baseline_missing,
+                    preferences=preferences,
+                ))
+        return result
+
+    def evaluate_user_budgets(
+        self,
+        usuario_id: int,
+        *,
+        reference: date,
+    ) -> ThresholdAlertResult:
+        """Re-check current-period budgets right after spending changes.
+
+        Milestones only move forward (state is monotonic), so repeated calls
+        never duplicate a warning; the daily job remains the safety net.
+        """
+        if not financial_threshold_alerts_enabled():
+            return ThresholdAlertResult()
+        return self._evaluate_budgets(
+            usuario_id,
+            reference=reference,
+            baseline_missing=False,
+            preferences=notification_preference_service.get_effective(usuario_id),
+        )
 
     def evaluate_budget(
         self,
@@ -334,6 +372,18 @@ def best_effort_evaluate_budget(usuario_id: int, budget_id: int, reference: date
         )
     except Exception:
         logger.error("financial_threshold_hook source=budget outcome=failed")
+
+
+def best_effort_evaluate_spending(usuario_id: int, reference: date | None = None) -> None:
+    """Called after expense writes; never lets an alert failure break the write."""
+    if not financial_threshold_alerts_enabled():
+        return
+    try:
+        financial_threshold_alert_service.evaluate_user_budgets(
+            usuario_id, reference=reference or user_today(usuario_id)
+        )
+    except Exception:
+        logger.error("financial_threshold_hook source=spending outcome=failed")
 
 
 def best_effort_evaluate_goal(

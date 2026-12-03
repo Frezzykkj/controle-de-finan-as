@@ -12,11 +12,15 @@ from repositories.parcelamento_repo import (
     listar_parcelamentos,
     listar_parcelas,
 )
+from services.civil_date import user_today
 from services.finance_validations import limpar_descricao
 from services.open_finance_reconciliation_service import (
     detectar_candidatos_conciliacao_service,
 )
-from services.transacao_service import validar_dados_transacao
+from services.transacao_service import (
+    best_effort_evaluate_spending,
+    validar_dados_transacao,
+)
 
 
 CENTAVO = Decimal("0.01")
@@ -48,7 +52,7 @@ def calcular_data_parcela(data_inicial: date, deslocamento_meses: int) -> date:
     return date(ano, mes, min(data_inicial.day, ultimo_dia))
 
 
-def _formatar_parcela(parcela: tuple, quantidade_parcelas: int) -> dict:
+def _formatar_parcela(parcela: tuple, quantidade_parcelas: int, hoje: date) -> dict:
     (
         transacao_id,
         numero_parcela,
@@ -75,7 +79,7 @@ def _formatar_parcela(parcela: tuple, quantidade_parcelas: int) -> dict:
         "conta": str(conta),
         "comentario": comentario,
         "status_temporal": (
-            "data_atingida" if data_iso <= date.today().isoformat() else "futura"
+            "data_atingida" if data_iso <= hoje.isoformat() else "futura"
         ),
     }
 
@@ -117,12 +121,12 @@ def _formatar_resumo_plano(plano: tuple) -> dict:
 
 
 def _formatar_plano_do_usuario(
-    plano: tuple, usuario_id: int, *, detalhado: bool
+    plano: tuple, usuario_id: int, hoje: date, *, detalhado: bool
 ) -> dict:
     resultado = _formatar_resumo_plano(plano)
     if detalhado:
         resultado["parcelas"] = [
-            _formatar_parcela(parcela, resultado["quantidade_parcelas"])
+            _formatar_parcela(parcela, resultado["quantidade_parcelas"], hoje)
             for parcela in listar_parcelas(resultado["id"], usuario_id)
         ]
     return resultado
@@ -167,20 +171,23 @@ def criar_parcelamento_service(
         parcelas,
     )
     detectar_candidatos_conciliacao_service(usuario_id)
+    best_effort_evaluate_spending(usuario_id)
     return obter_parcelamento_service(parcelamento_id, usuario_id)
 
 
 def obter_parcelamento_service(parcelamento_id: int, usuario_id: int) -> dict:
-    plano = buscar_parcelamento(parcelamento_id, usuario_id)
+    hoje = user_today(usuario_id)
+    plano = buscar_parcelamento(parcelamento_id, usuario_id, hoje)
     if plano is None:
         raise ValueError("Parcelamento nao encontrado.")
-    return _formatar_plano_do_usuario(plano, usuario_id, detalhado=True)
+    return _formatar_plano_do_usuario(plano, usuario_id, hoje, detalhado=True)
 
 
 def listar_parcelamentos_service(usuario_id: int) -> list[dict]:
+    hoje = user_today(usuario_id)
     return [
-        _formatar_plano_do_usuario(plano, usuario_id, detalhado=False)
-        for plano in listar_parcelamentos(usuario_id)
+        _formatar_plano_do_usuario(plano, usuario_id, hoje, detalhado=False)
+        for plano in listar_parcelamentos(usuario_id, hoje)
     ]
 
 
@@ -191,7 +198,7 @@ def atualizar_parcelamento_service(
     categoria_id: int | None,
     conta_id: int | None,
 ) -> dict | None:
-    plano = buscar_parcelamento(parcelamento_id, usuario_id)
+    plano = buscar_parcelamento(parcelamento_id, usuario_id, user_today(usuario_id))
     if plano is None:
         return None
     descricao_limpa = limpar_descricao(descricao)
@@ -218,6 +225,7 @@ def atualizar_parcelamento_service(
     ):
         return None
     detectar_candidatos_conciliacao_service(usuario_id)
+    best_effort_evaluate_spending(usuario_id)
     return obter_parcelamento_service(parcelamento_id, usuario_id)
 
 

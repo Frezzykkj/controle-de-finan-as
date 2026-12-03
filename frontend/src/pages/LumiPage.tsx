@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { LumiComposer } from "../components/assistant/LumiComposer";
 import { LumiMessage, type LumiConversationMessage } from "../components/assistant/LumiMessage";
 import { Button } from "../components/ui/Button";
+import { useConfirm } from "../components/ui/ConfirmDialog";
 import { Feedback } from "../components/ui/Feedback";
+import { IconButton } from "../components/ui/IconButton";
 import { PageHeader } from "../components/ui/PageHeader";
 import { ApiError, api } from "../services/api";
 import type { LumiActionConfirmationResponse, LumiActionProposal, LumiConversationSummary, LumiHistoryMessage } from "../types";
@@ -120,6 +122,9 @@ export function LumiPage() {
   const [conversations, setConversations] = useState<LumiConversationSummary[]>([]);
   const [memories, setMemories] = useState<Array<{ id: string; category: string; content: string }>>([]);
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
+  const [sidebarState, setSidebarState] = useState<"loading" | "ready" | "error">("loading");
+  const [sidebarError, setSidebarError] = useState("");
+  const { confirm, confirmDialog } = useConfirm();
   const abortControllerRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -127,14 +132,29 @@ export function LumiPage() {
   const nearBottomRef = useRef(true);
   const sendingRef = useRef(false);
 
-  useEffect(() => {
-    void api.listLumiConversations().then(setConversations).catch(() => undefined);
-    void api.listLumiMemories().then(setMemories).catch(() => undefined);
-  }, []);
+  async function loadSidebar() {
+    setSidebarState("loading");
+    setSidebarError("");
+    try {
+      const [conversationData, memoryData] = await Promise.all([api.listLumiConversations(), api.listLumiMemories()]);
+      if (!mountedRef.current) return;
+      setConversations(conversationData);
+      setMemories(memoryData);
+      setSidebarState("ready");
+    } catch {
+      if (mountedRef.current) setSidebarState("error");
+    }
+  }
 
-  useEffect(() => () => {
-    mountedRef.current = false;
-    abortControllerRef.current?.abort();
+  useEffect(() => { void loadSidebar(); }, []);
+
+  useEffect(() => {
+    // Re-arm on (re)mount: React StrictMode runs this cleanup once in dev.
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortControllerRef.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -212,11 +232,16 @@ export function LumiPage() {
 
   async function startNewConversation() {
     if (isSending) return;
-    const created = await api.createLumiConversation();
-    setConversationId(created.id);
-    setConversations((current) => [created, ...current]);
-    setMessages([]);
-    setRequestError(null);
+    setSidebarError("");
+    try {
+      const created = await api.createLumiConversation();
+      setConversationId(created.id);
+      setConversations((current) => [created, ...current]);
+      setMessages([]);
+      setRequestError(null);
+    } catch {
+      setSidebarError("Não foi possível iniciar uma nova conversa. Tente novamente.");
+    }
   }
 
   async function openConversation(item: LumiConversationSummary) {
@@ -235,12 +260,38 @@ export function LumiPage() {
   }
 
   async function removeConversation(item: LumiConversationSummary) {
-    if (!window.confirm(`Excluir a conversa “${item.title}”? As memórias da Lumi serão mantidas.`)) return;
-    await api.deleteLumiConversation(item.id);
-    setConversations((current) => current.filter((conversation) => conversation.id !== item.id));
-    if (conversationId === item.id) {
-      setConversationId(null);
-      setMessages([]);
+    const ok = await confirm({
+      title: "Excluir conversa",
+      message: <>Excluir a conversa <strong>{item.title}</strong>? As memórias da Lumi serão mantidas.</>,
+      confirmLabel: "Excluir",
+    });
+    if (!ok) return;
+    setSidebarError("");
+    try {
+      await api.deleteLumiConversation(item.id);
+      setConversations((current) => current.filter((conversation) => conversation.id !== item.id));
+      if (conversationId === item.id) {
+        setConversationId(null);
+        setMessages([]);
+      }
+    } catch {
+      setSidebarError("Não foi possível excluir a conversa. Tente novamente.");
+    }
+  }
+
+  async function removeMemory(memory: { id: string; content: string }) {
+    const ok = await confirm({
+      title: "Excluir memória",
+      message: <>A Lumi vai esquecer: <strong>{memory.content}</strong></>,
+      confirmLabel: "Excluir",
+    });
+    if (!ok) return;
+    setSidebarError("");
+    try {
+      await api.deleteLumiMemory(memory.id);
+      setMemories((current) => current.filter((item) => item.id !== memory.id));
+    } catch {
+      setSidebarError("Não foi possível excluir a memória. Tente novamente.");
     }
   }
 
@@ -284,7 +335,7 @@ export function LumiPage() {
     <div className="lumi-page">
       <PageHeader
         action={<span className="lumi-read-only-badge"><ShieldCheck aria-hidden="true" size={15} />{actionsEnabled ? "Lumi • Alpha · ações com confirmação" : "Lumi • Alpha · consultas"}</span>}
-        description="Converse sobre suas finanças com dados atuais do Nivra. Ações disponíveis sempre exigem sua confirmação explícita."
+        description="Converse sobre suas finanças com dados atuais da Nivra. Ações disponíveis sempre exigem sua confirmação explícita."
         eyebrow="Assistente financeira"
         title="Lumi"
       />
@@ -293,12 +344,20 @@ export function LumiPage() {
         <aside className="lumi-conversations" aria-label="Conversas recentes">
           <div className="lumi-conversations-heading">
             <strong>Conversas</strong>
-            <Button aria-label="Nova conversa" onClick={() => void startNewConversation()} type="button" variant="secondary"><Plus size={15} /></Button>
+            <IconButton disabled={isSending} icon={Plus} label="Nova conversa" onClick={() => void startNewConversation()} size={16} />
           </div>
+          {sidebarError ? <Feedback onDismiss={() => setSidebarError("")}>{sidebarError}</Feedback> : null}
+          {sidebarState === "loading" ? (
+            <div aria-label="Carregando conversas" className="lumi-sidebar-loading">{[1, 2, 3].map((item) => <span className="skeleton skeleton-row" key={item} />)}</div>
+          ) : sidebarState === "error" ? (
+            <Feedback onRetry={() => void loadSidebar()}>Não foi possível carregar suas conversas.</Feedback>
+          ) : conversations.length === 0 ? (
+            <p className="lumi-sidebar-empty">Nenhuma conversa ainda. Faça uma pergunta para começar.</p>
+          ) : null}
           {conversations.map((conversation) => (
             <div className={`lumi-conversation-row${conversation.id === conversationId ? " is-active" : ""}`} key={conversation.id}>
-              <button onClick={() => void openConversation(conversation)} type="button">{conversation.title}</button>
-              <button aria-label={`Excluir ${conversation.title}`} onClick={() => void removeConversation(conversation)} type="button"><Trash2 size={14} /></button>
+              <button aria-current={conversation.id === conversationId ? "true" : undefined} onClick={() => void openConversation(conversation)} type="button">{conversation.title}</button>
+              <IconButton icon={Trash2} label={`Excluir conversa ${conversation.title}`} onClick={() => void removeConversation(conversation)} size={14} tone="danger" />
             </div>
           ))}
           {memories.length > 0 ? (
@@ -307,7 +366,7 @@ export function LumiPage() {
               {memories.map((memory) => (
                 <div className="lumi-memory-row" key={memory.id}>
                   <span title={memory.content}>{memory.content}</span>
-                  <button aria-label="Excluir memória" onClick={() => void api.deleteLumiMemory(memory.id).then(() => setMemories((current) => current.filter((item) => item.id !== memory.id)))} type="button"><Trash2 size={13} /></button>
+                  <IconButton icon={Trash2} label={`Excluir memória: ${memory.content}`} onClick={() => void removeMemory(memory)} size={14} tone="danger" />
                 </div>
               ))}
             </div>
@@ -323,13 +382,13 @@ export function LumiPage() {
         >
           {messages.length === 0 ? (
             <div className="lumi-empty-state">
-              <div className="lumi-empty-icon" aria-hidden="true"><Sparkles size={25} /></div>
+              <div className="lumi-empty-icon" aria-hidden="true"><Sparkles aria-hidden="true" size={25} /></div>
               <h2>O que você quer entender hoje?</h2>
               <p>
                 A Lumi consulta gastos, receitas, evolução financeira, maiores despesas, cartões,
                 projeções, recorrências e movimentações fora do padrão.
               </p>
-                <span>As conversas ficam salvas para você. Memórias só são salvas quando você pedir explicitamente.</span>
+              <span>As conversas ficam salvas para você. Memórias só são salvas quando você pedir explicitamente.</span>
               <div className="lumi-suggestions" aria-label="Sugestões de perguntas">
                 {SUGGESTIONS.map((suggestion) => (
                   <button
@@ -357,7 +416,7 @@ export function LumiPage() {
 
           {isSending || isLoadingConversation ? (
             <div className="lumi-processing" role="status">
-              <span className="lumi-processing-icon" aria-hidden="true"><Bot size={17} /></span>
+              <span className="lumi-processing-icon" aria-hidden="true"><Bot aria-hidden="true" size={17} /></span>
               <span><i /><i /><i /></span>
               <span>{isLoadingConversation ? "Carregando conversa..." : "Analisando com dados atualizados..."}</span>
             </div>
@@ -391,6 +450,7 @@ export function LumiPage() {
           value={input}
         />
       </section>
+      {confirmDialog}
     </div>
   );
 }

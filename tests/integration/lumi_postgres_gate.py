@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import patch
 
+from tests.integration._alembic_head import current_head
 from scripts.lumi_postgres_gate_guard import (
     preflight_empty_database, prepare_test_environment, test_url_from_env,
 )
@@ -133,7 +134,7 @@ def run(raw: str, *, resume: bool = False) -> None:
         command.check(cfg)
         with engine.connect() as conn:
             revision = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            require(revision == "d7e8f9a012b3", "upgrade head")
+            require(revision == current_head(), "upgrade head")
             require(conn.execute(text(
                 "SELECT count(*) FROM lumi_action_confirmations WHERE execution_eligible = false"
             )).scalar_one() == 2, "legacy confirmations ineligible")

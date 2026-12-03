@@ -60,5 +60,5 @@ def deletar_categoria_service(categoria_id: int, usuario_id: int) -> bool:
     if categoria[2] is not None:
         raise ValueError("Categorias padrão não podem ser excluídas.")
     if categoria_em_uso(categoria_id, usuario_id):
-        raise ValueError("Esta categoria esta em uso e nao pode ser excluida.")
+        raise ValueError("Esta categoria está em uso e não pode ser excluída.")
     return deletar_categoria(categoria_id, usuario_id)

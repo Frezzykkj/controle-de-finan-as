@@ -19,6 +19,7 @@ _iso_date = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _lockable_rows = {
     ("usuarios", "id"),
     ("parcelamentos", "id"),
+    ("cartoes", "id"),
     ("faturas", "id"),
     ("conexoes_bancarias", "id"),
     ("contas_bancarias_externas", "id"),
@@ -56,12 +57,12 @@ def get_database_url(*, migration: bool = False) -> str:
     normalized = _normalizar_url(database_url)
     if not normalized.startswith(("postgresql+psycopg://", "postgresql+pg8000://")):
         raise RuntimeError("O banco oficial deve usar uma URL PostgreSQL.")
+    _recusar_banco_de_producao_fora_de_producao(normalized)
     return normalized
 
 
-def database_target_fingerprint(*, migration: bool = False) -> str:
-    """Return a credential-free identifier for the configured database target."""
-    url = make_url(get_database_url(migration=migration))
+def _fingerprint_from_url(raw_url: str) -> str:
+    url = make_url(raw_url)
     if not url.database:
         raise RuntimeError("A conexao configurada nao identifica o database.")
     host = url.host or url.get_backend_name()
@@ -69,8 +70,52 @@ def database_target_fingerprint(*, migration: bool = False) -> str:
     return hashlib.sha256(identity).hexdigest()[:12]
 
 
+def _recusar_banco_de_producao_fora_de_producao(normalized_url: str) -> None:
+    """Fail closed if a non-Production deployment points at the Production DB.
+
+    PRODUCTION_DATABASE_FINGERPRINT is the public, credential-free value shown
+    by /api/health in Production. Set it in Preview/Development; Production
+    itself is never blocked.
+    """
+    expected = os.environ.get("PRODUCTION_DATABASE_FINGERPRINT", "").strip().lower()
+    if not expected:
+        return
+    vercel_env = os.environ.get("VERCEL_ENV", "").strip().lower()
+    app_env = os.environ.get("APP_ENV", "development").strip().lower()
+    if vercel_env == "production" or (not vercel_env and app_env == "production"):
+        return
+    if _fingerprint_from_url(normalized_url) == expected:
+        raise RuntimeError(
+            "Este ambiente nao e Production, mas DATABASE_URL aponta para o banco de Production."
+        )
+
+
+def database_target_fingerprint(*, migration: bool = False) -> str:
+    """Return a credential-free identifier for the configured database target."""
+    return _fingerprint_from_url(get_database_url(migration=migration))
+
+
+_simulate_postgres_numeric = False
+
+
+def _postgres_numeric_simulation_requested() -> bool:
+    """Test-only: make SQLite return Decimal like psycopg does for NUMERIC.
+
+    The schema has no float columns, so in PostgreSQL every fractional value
+    read from the database is a Decimal. SQLite returns float for SUM/arithmetic,
+    which hides Decimal/float mixing bugs that would only surface on Neon.
+    """
+    return (
+        os.environ.get("APP_ENV", "").strip().lower() == "test"
+        and os.environ.get("NIVRA_TEST_POSTGRES_NUMERIC", "").strip() == "1"
+    )
+
+
 def _criar_engine(url: str) -> Engine:
+    global _simulate_postgres_numeric
+    _simulate_postgres_numeric = False
     if url.startswith("sqlite"):
+        _simulate_postgres_numeric = _postgres_numeric_simulation_requested()
         sqlite3.register_adapter(date, lambda value: value.isoformat())
         sqlite3.register_adapter(datetime, lambda value: value.isoformat())
         sqlite3.register_adapter(Decimal, lambda value: format(value, "f"))
@@ -125,10 +170,10 @@ def _adaptar_parametro(value: Any) -> Any:
 
 
 def _normalizar_valor(value: Any) -> Any:
-    if isinstance(value, Decimal):
-        return float(value)
     if isinstance(value, (date, datetime)):
         return value.isoformat()
+    if _simulate_postgres_numeric and isinstance(value, float):
+        return Decimal(repr(value))
     return value
 
 

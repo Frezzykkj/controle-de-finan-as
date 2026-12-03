@@ -9,7 +9,9 @@ from database.models import metadata
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep the application's own loggers (nivra.*) alive when migrations run
+    # in-process (tests, preflight, gates); the default would silence them.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = metadata
 

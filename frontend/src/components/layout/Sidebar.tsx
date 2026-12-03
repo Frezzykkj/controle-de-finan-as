@@ -30,7 +30,7 @@ export function Sidebar() {
         <span className="product-mark">
           <ProductIcon aria-hidden="true" size={23} strokeWidth={2} />
         </span>
-        <span>
+        <span className="product-brand-copy">
           <strong>Nivra</strong>
           <small>Seu dinheiro, mais claro</small>
         </span>

@@ -6,8 +6,10 @@ import { Link } from "react-router-dom";
 import { api } from "../services/api";
 import { Button } from "../components/ui/Button";
 import { Feedback } from "../components/ui/Feedback";
+import { PasswordInput } from "../components/ui/PasswordInput";
 import type { User } from "../types";
 import { useTheme } from "../app/providers";
+import { browserTimeZone } from "../utils/formatters";
 
 interface AuthViewProps {
   onLogin: (user: User, notice?: string) => void;
@@ -24,6 +26,12 @@ export function AuthView({ onLogin }: AuthViewProps) {
   const [name, setName] = useState("");
   const [registerEmail, setRegisterEmail] = useState("");
   const [registerPassword, setRegisterPassword] = useState("");
+
+  function switchTab(next: "login" | "cadastro") {
+    setTab(next);
+    setError("");
+    setMessage("");
+  }
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -50,6 +58,7 @@ export function AuthView({ onLogin }: AuthViewProps) {
         email: registerEmail,
         senha: registerPassword,
         tipo_perfil: "Apenas Financeiro",
+        fuso_horario: browserTimeZone(),
       });
       const registrationNotice = user.verification_email_sent
         ? "Conta criada. Enviamos um link de verificação para seu e-mail."
@@ -71,13 +80,13 @@ export function AuthView({ onLogin }: AuthViewProps) {
           <span><strong>Nivra</strong><small>Seu dinheiro, mais claro</small></span>
         </div>
         <div className="auth-copy">
-          <span className="auth-kicker"><Sparkles size={16} /> Clareza sem complicação</span>
+          <span className="auth-kicker"><Sparkles aria-hidden="true" size={16} /> Clareza sem complicação</span>
           <h1>Cuide melhor do seu dinheiro gastando menos tempo.</h1>
           <p>Registre suas movimentações e encontre rapidamente o que merece sua atenção.</p>
           <div className="auth-benefits">
-            <span><CheckCircle2 size={18} /> Resumo financeiro em poucos segundos</span>
-            <span><CheckCircle2 size={18} /> Informações importantes no lugar certo</span>
-            <span><ShieldCheck size={18} /> Uma visão organizada para o seu dia a dia</span>
+            <span><CheckCircle2 aria-hidden="true" size={18} /> Resumo financeiro em poucos segundos</span>
+            <span><CheckCircle2 aria-hidden="true" size={18} /> Informações importantes no lugar certo</span>
+            <span><ShieldCheck aria-hidden="true" size={18} /> Uma visão organizada para o seu dia a dia</span>
           </div>
         </div>
         <small className="auth-version">Nivra · Alpha</small>
@@ -93,29 +102,31 @@ export function AuthView({ onLogin }: AuthViewProps) {
             <p>{tab === "login" ? "Entre para acompanhar suas finanças." : "Comece a organizar sua vida financeira."}</p>
           </div>
 
-          <div className="auth-tabs" role="tablist">
-            <button aria-selected={tab === "login"} className={tab === "login" ? "is-active" : ""} onClick={() => setTab("login")} role="tab" type="button">Entrar</button>
-            <button aria-selected={tab === "cadastro"} className={tab === "cadastro" ? "is-active" : ""} onClick={() => setTab("cadastro")} role="tab" type="button">Criar conta</button>
+          <div aria-label="Acesso à conta" className="auth-tabs" role="tablist">
+            <button aria-controls="auth-panel" aria-selected={tab === "login"} className={tab === "login" ? "is-active" : ""} id="auth-tab-login" onClick={() => switchTab("login")} role="tab" type="button">Entrar</button>
+            <button aria-controls="auth-panel" aria-selected={tab === "cadastro"} className={tab === "cadastro" ? "is-active" : ""} id="auth-tab-cadastro" onClick={() => switchTab("cadastro")} role="tab" type="button">Criar conta</button>
           </div>
 
           {error ? <Feedback>{error}</Feedback> : null}
           {message ? <Feedback tone="success">{message}</Feedback> : null}
 
+          <div aria-labelledby={`auth-tab-${tab}`} id="auth-panel" role="tabpanel">
           {tab === "login" ? (
             <form className="form-grid auth-form" onSubmit={handleLogin}>
-              <label>E-mail<input autoComplete="email" onChange={(event) => setLoginEmail(event.target.value)} placeholder="voce@exemplo.com" type="email" value={loginEmail} /></label>
-              <label>Senha<input autoComplete="current-password" onChange={(event) => setLoginPassword(event.target.value)} placeholder="Sua senha" type="password" value={loginPassword} /></label>
+              <label>E-mail<input autoComplete="email" onChange={(event) => setLoginEmail(event.target.value)} placeholder="voce@exemplo.com" required type="email" value={loginEmail} /></label>
+              <label>Senha<PasswordInput autoComplete="current-password" onChange={(event) => setLoginPassword(event.target.value)} placeholder="Sua senha" required value={loginPassword} /></label>
               <Link className="auth-text-link" to="/forgot-password">Esqueci minha senha</Link>
-              <Button disabled={loading} type="submit">{loading ? "Entrando..." : <>Entrar <ArrowRight size={18} /></>}</Button>
+              <Button disabled={loading} type="submit">{loading ? "Entrando..." : <>Entrar <ArrowRight aria-hidden="true" size={18} /></>}</Button>
             </form>
           ) : (
             <form className="form-grid auth-form" onSubmit={handleRegister}>
-              <label>Seu nome<input autoComplete="name" onChange={(event) => setName(event.target.value)} placeholder="Como podemos chamar você?" value={name} /></label>
-              <label>E-mail<input autoComplete="email" onChange={(event) => setRegisterEmail(event.target.value)} placeholder="voce@exemplo.com" type="email" value={registerEmail} /></label>
-              <label>Senha<input autoComplete="new-password" minLength={12} onChange={(event) => setRegisterPassword(event.target.value)} placeholder="No mínimo 12 caracteres" type="password" value={registerPassword} /></label>
-              <Button disabled={loading} type="submit">{loading ? "Criando..." : <>Criar minha conta <ArrowRight size={18} /></>}</Button>
+              <label>Seu nome<input autoComplete="name" maxLength={50} minLength={2} onChange={(event) => setName(event.target.value)} placeholder="Como podemos chamar você?" required value={name} /></label>
+              <label>E-mail<input autoComplete="email" onChange={(event) => setRegisterEmail(event.target.value)} placeholder="voce@exemplo.com" required type="email" value={registerEmail} /></label>
+              <label>Senha<PasswordInput autoComplete="new-password" minLength={12} onChange={(event) => setRegisterPassword(event.target.value)} placeholder="No mínimo 12 caracteres" required value={registerPassword} /></label>
+              <Button disabled={loading} type="submit">{loading ? "Criando..." : <>Criar minha conta <ArrowRight aria-hidden="true" size={18} /></>}</Button>
             </form>
           )}
+          </div>
           <p className="auth-legal-links">Ao continuar, você concorda com os <Link to="/terms">Termos de Uso</Link> e confirma que leu a <Link to="/privacy">Política de Privacidade</Link>.</p>
         </div>
       </section>

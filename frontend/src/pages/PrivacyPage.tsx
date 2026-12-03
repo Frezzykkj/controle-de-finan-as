@@ -1,10 +1,10 @@
-import { Link } from "react-router-dom";
+import { LegalBackLink } from "../components/layout/LegalBackLink";
 
 export function PrivacyPage() {
   return (
     <main className="legal-page">
       <article className="legal-document">
-        <Link className="auth-back-link" to="/login">← Voltar para a Nivra</Link>
+        <LegalBackLink />
         <span className="section-kicker">Nivra Alpha · vigente em 10/10/2026</span>
         <h1>Política de Privacidade</h1>
         <p>A Nivra usa dados fornecidos por você para organizar finanças pessoais, autenticar sua conta, oferecer recursos escolhidos e proteger a operação do serviço.</p>

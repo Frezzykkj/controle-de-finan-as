@@ -1,0 +1,153 @@
+name: CI
+
+# Free tier only: GitHub-hosted runners (public repository) and a throwaway
+# PostgreSQL service container. No secrets, no Neon, no external providers.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_ENV: test
+  EMAIL_PROVIDER: memory
+  LUMI_PUBLIC_ENABLED: "false"
+  PYTHONUNBUFFERED: "1"
+  # The app's default civil timezone; tests that build dates with
+  # date.today() must agree with it in the 21:00-24:00 window.
+  TZ: America/Sao_Paulo
+
+jobs:
+  frontend:
+    name: Frontend (tests, typecheck, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  backend:
+    name: Backend (full suite, PostgreSQL numeric semantics)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # SQLite returns Decimal like psycopg does, so float/Decimal mixing that
+      # would only break on Neon fails here.
+      NIVRA_TEST_POSTGRES_NUMERIC: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt -c constraints.txt
+      - run: python -m pip check
+      - run: python -m compileall -q backend services repositories database scripts tests
+      - name: Single Alembic head
+        run: test "$(alembic heads | grep -c '(head)')" -eq 1
+      - name: Migrations match models (SQLite)
+        env:
+          TEST_DATABASE_URL: sqlite+pysqlite:///storage/ci_alembic.db
+        run: |
+          alembic upgrade head
+          alembic check
+          rm -f storage/ci_alembic.db
+      - run: python -m unittest discover -s tests -p "test_*.py"
+
+  postgres:
+    name: Backend on real PostgreSQL (financial core, isolation, concurrency)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nivra
+          POSTGRES_PASSWORD: nivra
+          POSTGRES_DB: nivra_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nivra -d nivra_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NIVRA_TEST_POSTGRES_URL: postgresql+psycopg://nivra:nivra@localhost:5432/nivra_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt -c constraints.txt
+      - name: Migrations upgrade, check, downgrade and re-upgrade (PostgreSQL)
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://nivra:nivra@localhost:5432/nivra_ci
+        run: |
+          alembic upgrade head
+          alembic check
+          alembic downgrade -1
+          alembic upgrade head
+      - name: Financial and security suites on PostgreSQL
+        run: >-
+          python -m unittest
+          tests.test_p11_financial_integrity
+          tests.test_accounts
+          tests.test_phase3a
+          tests.test_api_phase2
+          tests.test_installments
+          tests.test_money_validation
+          tests.test_budgets
+          tests.test_budgets_api
+          tests.test_goals
+          tests.test_goals_api
+          tests.test_idor_bola
+          tests.test_secure_auth
+          tests.test_lumi_action_execution
+          tests.test_financial_threshold_alerts
+          tests.test_notifications_api
+          tests.test_dashboard
+          tests.test_release_preflight
+          tests.test_civil_date
+          tests.test_signup_enumeration
+          tests.test_insights
+          tests.test_lumi_balance_context
+      - name: PostgreSQL gates (fresh database each, fictional data only)
+        env:
+          PGPASSWORD: nivra
+        run: |
+          set -euo pipefail
+          base="postgresql+psycopg://nivra:nivra@localhost:5432"
+          gate() {
+            psql -h localhost -U nivra -d nivra_ci -qc "DROP DATABASE IF EXISTS $3 WITH (FORCE)" -c "CREATE DATABASE $3"
+            env "$2=$base/$3" python -m "tests.integration.$1" "${@:4}" | tee "gate-$1.log"
+            if grep -qE "Gate stopped|^FAIL" "gate-$1.log"; then echo "::error::$1 failed"; exit 1; fi
+          }
+          gate budget_postgres_gate P81_TEST_DATABASE_URL nivra_p81_gate
+          gate goal_postgres_gate P82_TEST_DATABASE_URL nivra_p82_gate
+          gate financial_threshold_postgres_gate P77_TEST_DATABASE_URL nivra_p77_gate
+          gate notification_operations_postgres_gate P9_TEST_DATABASE_URL nivra_p9_notifications_gate
+          gate notification_postgres_gate P71_TEST_DATABASE_URL nivra_p71_gate --execute
+          gate financial_notification_postgres_gate P73_TEST_DATABASE_URL nivra_p73_gate --execute
+          gate notification_preferences_postgres_gate P74_TEST_DATABASE_URL nivra_p74_gate --execute
+          gate periodic_summary_postgres_gate P75_TEST_DATABASE_URL nivra_p75_gate
+          gate periodic_summary_job_postgres_gate P76_TEST_DATABASE_URL nivra_p76_gate
+          gate lumi_postgres_gate P69_TEST_DATABASE_URL nivra_lumi_p69_gate --execute

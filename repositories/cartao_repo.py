@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from database.connection import get_connection
 
 
@@ -40,6 +42,16 @@ PURCHASE_SELECT = """
     JOIN cartoes c ON c.id = cp.cartao_id
     LEFT JOIN categorias cat ON cat.id = cp.categoria_id
 """
+
+
+def _lock_user_financial_writes(conn, usuario_id: int) -> bool:
+    locked = conn.execute(
+        "UPDATE usuarios SET usuario = usuario WHERE id = ?", (usuario_id,)
+    )
+    if locked.rowcount == 0:
+        return False
+    conn.lock_row("usuarios", "id", usuario_id)
+    return True
 
 
 def criar_cartao(
@@ -105,6 +117,19 @@ def atualizar_cartao(
 ) -> bool:
     conn = get_connection()
     try:
+        if not _lock_user_financial_writes(conn, usuario_id):
+            conn.rollback()
+            return False
+        conn.lock_row("cartoes", "id", cartao_id)
+        state = conn.execute(
+            f"""{CARD_SELECT}
+            WHERE c.id = ? AND c.usuario_id = ?
+            """,
+            (cartao_id, usuario_id),
+        ).fetchone()
+        if state is None or Decimal(str(limite_total)) < Decimal(str(state[7])):
+            conn.rollback()
+            return False
         cursor = conn.execute(
             """
             UPDATE cartoes
@@ -116,6 +141,9 @@ def atualizar_cartao(
         )
         conn.commit()
         return cursor.rowcount > 0
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -123,6 +151,10 @@ def atualizar_cartao(
 def alterar_status_cartao(cartao_id: int, usuario_id: int, ativo: bool) -> bool:
     conn = get_connection()
     try:
+        if not _lock_user_financial_writes(conn, usuario_id):
+            conn.rollback()
+            return False
+        conn.lock_row("cartoes", "id", cartao_id)
         cursor = conn.execute(
             """
             UPDATE cartoes SET ativo = ?, atualizado_em = CURRENT_TIMESTAMP
@@ -132,6 +164,9 @@ def alterar_status_cartao(cartao_id: int, usuario_id: int, ativo: bool) -> bool:
         )
         conn.commit()
         return cursor.rowcount > 0
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -263,6 +298,47 @@ def criar_compra(
 ) -> int:
     conn = get_connection()
     try:
+        if not _lock_user_financial_writes(conn, usuario_id):
+            conn.rollback()
+            return 0
+        locked = conn.execute(
+            """
+            UPDATE cartoes SET atualizado_em = atualizado_em
+            WHERE id = ? AND usuario_id = ? AND ativo = TRUE
+            """,
+            (cartao_id, usuario_id),
+        )
+        if locked.rowcount == 0:
+            conn.rollback()
+            return 0
+        conn.lock_row("cartoes", "id", cartao_id)
+        conn.lock_row("faturas", "id", fatura_id)
+        state = conn.execute(
+            """
+            SELECT c.limite_total,
+                   COALESCE((
+                       SELECT SUM(cp.valor)
+                       FROM compras_cartao cp
+                       JOIN faturas existing_invoice ON existing_invoice.id = cp.fatura_id
+                       LEFT JOIN pagamentos_fatura existing_payment
+                         ON existing_payment.fatura_id = existing_invoice.id
+                       WHERE cp.cartao_id = c.id AND existing_payment.id IS NULL
+                   ), 0)
+            FROM cartoes c
+            JOIN faturas f ON f.id = ? AND f.cartao_id = c.id AND f.usuario_id = c.usuario_id
+            WHERE c.id = ? AND c.usuario_id = ? AND c.ativo = TRUE
+              AND NOT EXISTS (
+                  SELECT 1 FROM pagamentos_fatura payment WHERE payment.fatura_id = f.id
+              )
+            """,
+            (fatura_id, cartao_id, usuario_id),
+        ).fetchone()
+        if (
+            state is None
+            or Decimal(str(state[1])) + Decimal(str(valor)) > Decimal(str(state[0]))
+        ):
+            conn.rollback()
+            return 0
         cursor = conn.execute(
             """
             INSERT INTO compras_cartao (
@@ -274,6 +350,9 @@ def criar_compra(
         compra_id = int(cursor.fetchone()[0])
         conn.commit()
         return compra_id
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -290,6 +369,50 @@ def atualizar_compra(
 ) -> bool:
     conn = get_connection()
     try:
+        if not _lock_user_financial_writes(conn, usuario_id):
+            conn.rollback()
+            return False
+        current = conn.execute(
+            """
+            SELECT cartao_id, fatura_id, valor
+            FROM compras_cartao
+            WHERE id = ? AND usuario_id = ?
+            """,
+            (compra_id, usuario_id),
+        ).fetchone()
+        if current is None:
+            conn.rollback()
+            return False
+        for locked_card_id in sorted({int(current[0]), cartao_id}):
+            conn.lock_row("cartoes", "id", locked_card_id)
+        for locked_invoice_id in sorted({int(current[1]), fatura_id}):
+            conn.lock_row("faturas", "id", locked_invoice_id)
+        state = conn.execute(
+            """
+            SELECT c.limite_total,
+                   COALESCE((
+                       SELECT SUM(cp.valor)
+                       FROM compras_cartao cp
+                       JOIN faturas existing_invoice ON existing_invoice.id = cp.fatura_id
+                       LEFT JOIN pagamentos_fatura existing_payment
+                         ON existing_payment.fatura_id = existing_invoice.id
+                       WHERE cp.cartao_id = c.id AND existing_payment.id IS NULL
+                   ), 0)
+            FROM cartoes c
+            JOIN faturas f ON f.id = ? AND f.cartao_id = c.id AND f.usuario_id = c.usuario_id
+            WHERE c.id = ? AND c.usuario_id = ? AND c.ativo = TRUE
+              AND NOT EXISTS (
+                  SELECT 1 FROM pagamentos_fatura payment WHERE payment.fatura_id IN (?, ?)
+              )
+            """,
+            (fatura_id, cartao_id, usuario_id, int(current[1]), fatura_id),
+        ).fetchone()
+        used = Decimal(str(state[1])) if state is not None else Decimal("0.00")
+        if int(current[0]) == cartao_id:
+            used -= Decimal(str(current[2]))
+        if state is None or used + Decimal(str(valor)) > Decimal(str(state[0])):
+            conn.rollback()
+            return False
         cursor = conn.execute(
             """
             UPDATE compras_cartao
@@ -301,6 +424,9 @@ def atualizar_compra(
         )
         conn.commit()
         return cursor.rowcount > 0
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -308,12 +434,26 @@ def atualizar_compra(
 def deletar_compra(compra_id: int, usuario_id: int) -> bool:
     conn = get_connection()
     try:
+        if not _lock_user_financial_writes(conn, usuario_id):
+            conn.rollback()
+            return False
         cursor = conn.execute(
-            "DELETE FROM compras_cartao WHERE id = ? AND usuario_id = ?",
+            """
+            DELETE FROM compras_cartao
+            WHERE id = ? AND usuario_id = ?
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM pagamentos_fatura payment
+                  WHERE payment.fatura_id = compras_cartao.fatura_id
+              )
+            """,
             (compra_id, usuario_id),
         )
         conn.commit()
         return cursor.rowcount > 0
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -322,14 +462,26 @@ def pagar_fatura_atomico(
     fatura_id: int,
     conta_id: int,
     usuario_id: int,
-    valor: float,
     data: str,
 ) -> int:
     conn = get_connection()
     try:
+        if not _lock_user_financial_writes(conn, usuario_id):
+            conn.rollback()
+            return 0
+        conn.execute(
+            "UPDATE faturas SET criada_em = criada_em WHERE id = ? AND usuario_id = ?",
+            (fatura_id, usuario_id),
+        )
         conn.lock_row("faturas", "id", fatura_id)
         fatura = conn.execute(
-            "SELECT id FROM faturas WHERE id = ? AND usuario_id = ?",
+            """
+            SELECT f.id, COALESCE(SUM(cp.valor), 0)
+            FROM faturas f
+            LEFT JOIN compras_cartao cp ON cp.fatura_id = f.id
+            WHERE f.id = ? AND f.usuario_id = ?
+            GROUP BY f.id
+            """,
             (fatura_id, usuario_id),
         ).fetchone()
         conta = conn.execute(
@@ -340,9 +492,15 @@ def pagar_fatura_atomico(
             "SELECT id FROM pagamentos_fatura WHERE fatura_id = ?",
             (fatura_id,),
         ).fetchone()
-        if fatura is None or conta is None or pagamento is not None:
+        if (
+            fatura is None
+            or Decimal(str(fatura[1])) <= 0
+            or conta is None
+            or pagamento is not None
+        ):
             conn.rollback()
             return 0
+        valor = Decimal(str(fatura[1]))
         cursor = conn.execute(
             """
             INSERT INTO pagamentos_fatura (fatura_id, conta_id, usuario_id, valor, data)

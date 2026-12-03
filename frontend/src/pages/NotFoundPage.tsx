@@ -1,15 +1,19 @@
-import { SearchX } from "lucide-react";
-import { Link } from "react-router-dom";
+import { ArrowLeft, SearchX } from "lucide-react";
 
+import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
+import { PageHeader } from "../components/ui/PageHeader";
 
 export function NotFoundPage() {
   return (
-    <Card className="coming-soon-card">
-      <span className="coming-soon-icon"><SearchX size={26} /></span>
-      <h1>Página não encontrada</h1>
-      <p>O endereço acessado não existe nesta versão do produto.</p>
-      <Link className="button button-primary" to="/dashboard">Voltar ao início</Link>
-    </Card>
+    <div className="page-stack">
+      <PageHeader eyebrow="Erro 404" title="Página não encontrada" />
+      <Card className="coming-soon-card">
+        <span className="coming-soon-icon"><SearchX aria-hidden="true" size={26} /></span>
+        <h2>Esse endereço não existe</h2>
+        <p>O link pode estar desatualizado ou ter sido digitado com algum erro. Use o menu ou volte ao início.</p>
+        <Button to="/dashboard"><ArrowLeft aria-hidden="true" size={17} />Voltar ao início</Button>
+      </Card>
+    </div>
   );
 }

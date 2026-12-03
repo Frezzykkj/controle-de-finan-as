@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from sqlalchemy.exc import IntegrityError
 
+from services.civil_date import user_today
 from repositories.budget_repo import (
     create_budget,
     delete_budget,
@@ -39,12 +40,14 @@ def normalize_money(value: object) -> Decimal:
         raise ValueError("Informe um limite monetário válido.") from exc
     if not amount.is_finite():
         raise ValueError("Informe um limite monetário válido.")
-    amount = amount.quantize(_CENT, rounding=ROUND_HALF_UP)
     if amount <= 0:
         raise ValueError("O limite deve ser maior que zero.")
     if amount >= Decimal("1000000000000"):
         raise ValueError("O limite informado excede o valor permitido.")
-    return amount
+    normalized = amount.quantize(_CENT, rounding=ROUND_HALF_UP)
+    if amount != normalized:
+        raise ValueError("O limite deve ter no maximo duas casas decimais.")
+    return normalized
 
 
 def _month_end(period: date) -> date:
@@ -113,7 +116,7 @@ def create_budget_service(
     result = get_budget_service(budget_id, user_id, today=today)
     from services.financial_threshold_alert_service import best_effort_evaluate_budget
 
-    best_effort_evaluate_budget(user_id, budget_id, today or date.today())
+    best_effort_evaluate_budget(user_id, budget_id, today or user_today(user_id))
     return result
 
 
@@ -122,7 +125,7 @@ def list_budgets_service(
 ) -> list[dict]:
     period = parse_period(period_value)
     rows = list_budgets(user_id, period)
-    spent = _spent_for_rows(user_id, period, rows, today or date.today())
+    spent = _spent_for_rows(user_id, period, rows, today or user_today(user_id))
     return [_format_budget(row, spent) for row in rows]
 
 
@@ -133,7 +136,7 @@ def get_budget_service(
     if row is None:
         raise LookupError("Orçamento não encontrado.")
     period = date.fromisoformat(str(row[5])[:10])
-    spent = _spent_for_rows(user_id, period, [row], today or date.today())
+    spent = _spent_for_rows(user_id, period, [row], today or user_today(user_id))
     return _format_budget(row, spent)
 
 
@@ -146,7 +149,7 @@ def update_budget_service(
     result = get_budget_service(budget_id, user_id, today=today)
     from services.financial_threshold_alert_service import best_effort_evaluate_budget
 
-    best_effort_evaluate_budget(user_id, budget_id, today or date.today())
+    best_effort_evaluate_budget(user_id, budget_id, today or user_today(user_id))
     return result
 
 

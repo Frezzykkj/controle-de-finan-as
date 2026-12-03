@@ -31,12 +31,13 @@ export const primaryNavigation: NavigationItem[] = [
 ];
 
 export const secondaryNavigation: NavigationItem[] = [
+  { label: "Categorias", path: "/settings/categories", icon: Tags },
   { label: "Configurações", path: "/settings", icon: Settings },
 ];
 
 export const mobileNavigation: NavigationItem[] = [
   { label: "Início", path: "/dashboard", icon: ChartNoAxesCombined },
-  { label: "Histórico", path: "/transactions", icon: ReceiptText },
+  { label: "Transações", path: "/transactions", icon: ReceiptText },
   { label: "Contas", path: "/accounts", icon: Landmark },
 ];
 
@@ -48,9 +49,7 @@ export const mobileMoreFinanceNavigation: NavigationItem[] = [
   { label: "Lumi", path: "/lumi", icon: Bot },
 ];
 
-export const mobileMoreSettingsNavigation: NavigationItem[] = [
-  ...secondaryNavigation,
-  { label: "Categorias", path: "/settings/categories", icon: Tags },
-];
+// Same entries as the desktop sidebar's secondary section.
+export const mobileMoreSettingsNavigation: NavigationItem[] = [...secondaryNavigation];
 
 export const productIcon = PiggyBank;

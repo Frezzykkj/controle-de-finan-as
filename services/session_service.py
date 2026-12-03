@@ -52,9 +52,15 @@ def session_duration_seconds() -> int:
 
 
 def cookie_is_secure() -> bool:
+    """Secure on every HTTPS deployment.
+
+    Vercel serves Production and Preview only over HTTPS; `vercel dev` reports
+    VERCEL_ENV=development on plain-HTTP localhost, where Secure would break
+    sign-in, so it stays off there.
+    """
     app_env = os.environ.get("APP_ENV", "development").strip().lower()
     vercel_env = os.environ.get("VERCEL_ENV", "").strip().lower()
-    return app_env == "production" or vercel_env == "production"
+    return app_env == "production" or vercel_env in {"production", "preview"}
 
 
 def criar_sessao_service(usuario_id: int, csrf_token: str) -> str:

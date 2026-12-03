@@ -27,12 +27,21 @@ def validar_senha_nova(senha: str) -> None:
         raise ValueError("A senha deve ter no máximo 72 bytes.")
 
 
-def registrar(usuario: str, email: str, senha: str, tipo_perfil: str) -> int:
+def registrar(
+    usuario: str,
+    email: str,
+    senha: str,
+    tipo_perfil: str,
+    fuso_horario: str | None = None,
+) -> int:
+    from services.civil_date import default_timezone, valid_timezone
+
     email_normalizado = email.strip().lower()
     if not _validar_email(email_normalizado):
         raise ValueError("E-mail inválido. Use o formato: nome@exemplo.com")
     validar_senha_nova(senha)
-    return cadastrar_usuario(usuario.strip(), email_normalizado, senha, tipo_perfil)
+    zona = valid_timezone(fuso_horario) or default_timezone()
+    return cadastrar_usuario(usuario.strip(), email_normalizado, senha, tipo_perfil, zona)
 
 
 def login(email: str, senha: str):

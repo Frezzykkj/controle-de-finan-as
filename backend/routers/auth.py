@@ -8,11 +8,14 @@ from sqlalchemy.exc import IntegrityError
 from backend.dependencies.auth import CurrentUser, CurrentUserCsrf
 from backend.schemas.auth import (
     CsrfResponse, EmailRequest, LoginRequest, MessageResponse, PasswordChangeRequest,
-    PasswordResetRequest, RegisterRequest, RegisterResponse, TokenRequest, UserResponse,
+    PasswordResetRequest, RegisterRequest, RegisterResponse, TimezoneUpdateRequest,
+    TokenRequest, UserResponse,
 )
 from services.auth_service import alterar_senha_service, login, registrar
+from services.civil_date import user_timezone, valid_timezone
+from repositories.usuario_repo import atualizar_fuso_horario
 from services.auth_token_service import (
-    VerificationCooldownError, redefinir_senha_service, solicitar_redefinicao_senha,
+    VerificationCooldownError, avisar_cadastro_com_email_existente, redefinir_senha_service, solicitar_redefinicao_senha,
     solicitar_verificacao_email, verificar_email_service,
 )
 from services.rate_limit_service import (
@@ -25,6 +28,9 @@ from services.session_service import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+LOGIN_ACCOUNT_FAILURE_LIMIT = 25
+REGISTER_CONFLICT_LIMIT = 3
 
 
 def _set_csrf_cookie(response: Response, csrf_token: str) -> None:
@@ -86,7 +92,9 @@ def register_user(payload: RegisterRequest, request: Request, response: Response
     key = _rate_key(request)
     try:
         consumir_limite("register", key, 5, 3600)
-        usuario_id = registrar(payload.usuario, payload.email, payload.senha, payload.tipo_perfil)
+        usuario_id = registrar(
+            payload.usuario, payload.email, payload.senha, payload.tipo_perfil, payload.fuso_horario
+        )
         verification_email_sent = solicitar_verificacao_email(
             usuario_id, respeitar_cooldown=False
         )
@@ -105,19 +113,31 @@ def register_user(payload: RegisterRequest, request: Request, response: Response
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except IntegrityError as exc:
+        # The 409 stays for client compatibility, but probing is slowed per IP
+        # and the real owner is told that their e-mail was used.
+        try:
+            consumir_limite("register_conflict", key, REGISTER_CONFLICT_LIMIT, 3600)
+        except RateLimitExceeded as limit:
+            _raise_rate_limit(limit)
+        avisar_cadastro_com_email_existente(payload.email)
         raise HTTPException(status_code=409, detail="Usuário ou e-mail já cadastrado.") from exc
 
 
 @router.post("/login", response_model=UserResponse, dependencies=[Depends(_require_public_csrf)])
 def login_user(payload: LoginRequest, request: Request, response: Response, csrf_token: Annotated[str, Cookie(alias=CSRF_COOKIE)]) -> UserResponse:
     key = _rate_key(request, payload.email.lower())
+    # Account-wide budget: stops credential guessing that rotates source IPs.
+    # Counted for unknown e-mails too, so the 429 never reveals account existence.
+    account_key = hash_rate_subject("account", payload.email.lower())
     try:
         verificar_limite("login_failure", key, 8, 900)
+        verificar_limite("login_account_failure", account_key, LOGIN_ACCOUNT_FAILURE_LIMIT, 900)
     except RateLimitExceeded as exc:
         _raise_rate_limit(exc)
     resultado = login(payload.email, payload.senha)
     if resultado is None:
         registrar_falha("login_failure", key)
+        registrar_falha("login_account_failure", account_key)
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos.")
     limpar_limite("login_failure", key)
     session_token = criar_sessao_service(int(resultado[0]), csrf_token)
@@ -131,6 +151,7 @@ def current_user(current_user: CurrentUser) -> UserResponse:
         id=current_user.id, usuario=current_user.usuario, email=current_user.email,
         tipo_perfil=current_user.tipo_perfil, email_verificado=current_user.email_verificado,
         email_verificado_em=current_user.email_verificado_em,
+        fuso_horario=user_timezone(current_user.id),
     )
 
 
@@ -198,6 +219,19 @@ def change_password(payload: PasswordChangeRequest, response: Response, csrf_tok
     return MessageResponse(message="Senha alterada. As outras sessões foram encerradas.")
 
 
+@router.put("/timezone", response_model=UserResponse)
+def update_timezone(payload: TimezoneUpdateRequest, current_user: CurrentUserCsrf) -> UserResponse:
+    zona = valid_timezone(payload.fuso_horario)
+    if zona is None:
+        raise HTTPException(status_code=400, detail="Fuso horário inválido.")
+    atualizar_fuso_horario(current_user.id, zona)
+    return UserResponse(
+        id=current_user.id, usuario=current_user.usuario, email=current_user.email,
+        tipo_perfil=current_user.tipo_perfil, email_verificado=current_user.email_verificado,
+        email_verificado_em=current_user.email_verificado_em, fuso_horario=zona,
+    )
+
+
 @router.post("/logout", status_code=204)
 def logout_user(request: Request, response: Response, current_user: CurrentUserCsrf) -> None:
     del current_user
@@ -210,4 +244,5 @@ def _user_from_tuple(usuario: tuple) -> UserResponse:
         id=int(usuario[0]), usuario=str(usuario[1]), email=str(usuario[2]), tipo_perfil=str(usuario[4]),
         email_verificado=bool(usuario[5]),
         email_verificado_em=str(usuario[6]) if usuario[6] is not None else None,
+        fuso_horario=user_timezone(int(usuario[0])),
     )

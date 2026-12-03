@@ -1,4 +1,7 @@
+from decimal import Decimal
+
 from repositories.transferencia_repo import (
+    TransferIdempotencyConflictError,
     atualizar_transferencia,
     buscar_transferencia_por_id,
     criar_transferencia,
@@ -9,10 +12,23 @@ from services.conta_service import obter_conta_ativa
 from services.finance_validations import limpar_descricao, validar_data_financeira
 
 
+class TransferConflictError(ValueError):
+    pass
+
+
+def _normalizar_chave_idempotencia(value: str | None) -> str | None:
+    if value is None:
+        return None
+    key = value.strip()
+    if not 8 <= len(key) <= 64:
+        raise ValueError("A chave de idempotencia deve ter entre 8 e 64 caracteres.")
+    return key
+
+
 def _validar_transferencia(
     conta_origem_id: int,
     conta_destino_id: int,
-    valor: float,
+    valor: Decimal,
     data: str,
     usuario_id: int,
 ) -> None:
@@ -53,20 +69,25 @@ def _formatar_transferencia(transferencia: tuple) -> dict:
 def criar_transferencia_service(
     conta_origem_id: int,
     conta_destino_id: int,
-    valor: float,
+    valor: Decimal,
     descricao: str | None,
     data: str,
     usuario_id: int,
+    idempotency_key: str | None = None,
 ) -> dict:
     _validar_transferencia(conta_origem_id, conta_destino_id, valor, data, usuario_id)
-    transferencia_id = criar_transferencia(
-        conta_origem_id,
-        conta_destino_id,
-        valor,
-        limpar_descricao(descricao),
-        data,
-        usuario_id,
-    )
+    try:
+        transferencia_id = criar_transferencia(
+            conta_origem_id,
+            conta_destino_id,
+            valor,
+            limpar_descricao(descricao),
+            data,
+            usuario_id,
+            _normalizar_chave_idempotencia(idempotency_key),
+        )
+    except TransferIdempotencyConflictError as exc:
+        raise TransferConflictError(str(exc)) from exc
     transferencia = buscar_transferencia_por_id(transferencia_id, usuario_id)
     if transferencia is None:
         raise ValueError("Transferencia nao encontrada.")

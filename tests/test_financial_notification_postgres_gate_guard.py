@@ -57,6 +57,25 @@ class FinancialNotificationPostgresGateGuardTests(unittest.TestCase):
             derived = guarded_url()
         self.assertEqual(make_url(derived).database, "nivra_p73_gate")
 
+    def test_localhost_is_accepted_even_when_a_preview_reference_exists(self):
+        preview = "postgresql://u:p@ep-preview.neon.tech/neondb"
+        local = "postgresql://u:p@127.0.0.1:5432/nivra_p73_gate"
+        with patch(
+            "tests.integration.financial_notification_postgres_gate.dotenv_values",
+            return_value={"P65_PREVIEW_BRANCH_DATABASE_URL": preview},
+        ), patch.dict("os.environ", {"P73_TEST_DATABASE_URL": local}, clear=True):
+            self.assertEqual(make_url(guarded_url()).host, "127.0.0.1")
+
+    def test_remote_host_other_than_preview_is_still_refused(self):
+        preview = "postgresql://u:p@ep-preview.neon.tech/neondb"
+        remote = "postgresql://u:p@ep-other.neon.tech/nivra_p73_gate"
+        with patch(
+            "tests.integration.financial_notification_postgres_gate.dotenv_values",
+            return_value={"P65_PREVIEW_BRANCH_DATABASE_URL": preview},
+        ), patch.dict("os.environ", {"P73_TEST_DATABASE_URL": remote}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "Preview"):
+                guarded_url()
+
 
 if __name__ == "__main__":
     unittest.main()

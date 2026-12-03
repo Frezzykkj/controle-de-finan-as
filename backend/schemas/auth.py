@@ -13,6 +13,14 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     senha: str = Field(min_length=12, max_length=128)
     tipo_perfil: str = Field(default="Apenas Financeiro")
+    # Optional IANA zone detected by the browser; invalid values fall back to
+    # the default instead of failing the sign-up.
+    fuso_horario: str | None = Field(default=None, max_length=64)
+
+
+class TimezoneUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fuso_horario: str = Field(min_length=1, max_length=64)
 
 
 class UserResponse(BaseModel):
@@ -22,6 +30,7 @@ class UserResponse(BaseModel):
     tipo_perfil: str
     email_verificado: bool
     email_verificado_em: str | None = None
+    fuso_horario: str = "America/Sao_Paulo"
 
 
 class RegisterResponse(UserResponse):

@@ -4,11 +4,12 @@ from typing import Annotated, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.schemas.accounts import TransferListItem
+from backend.schemas.money import PositiveMoney
 
 
 class TransactionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    valor: float = Field(gt=0)
+    valor: PositiveMoney
     tipo: Literal["entrada", "saida"]
     categoria_id: int | None = Field(default=None, ge=1)
     comentario: str | None = Field(default=None, max_length=255)

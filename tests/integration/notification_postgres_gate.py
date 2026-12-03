@@ -19,7 +19,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
 
-EXPECTED_HEAD = "f9a0b1c2d3e4"
+from tests.integration._alembic_head import current_head  # noqa: E402
+
+EXPECTED_HEAD = current_head()
 
 
 def require(condition: bool, label: str) -> None:

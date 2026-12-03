@@ -3,7 +3,7 @@ import { useEffect, useReducer, useRef } from "react";
 
 import type { NotificationPreferenceKey } from "../../types";
 import { api } from "../../services/api";
-import { Button } from "../ui/Button";
+import { Feedback } from "../ui/Feedback";
 import { Card } from "../ui/Card";
 import {
   createNotificationPreferenceState,
@@ -131,7 +131,7 @@ export function NotificationPreferences() {
   return (
     <Card aria-busy={state.loading || state.updatingKey !== null} as="section" className="notification-preferences-card">
       <div className="notification-preferences-heading">
-        <span className="settings-icon" aria-hidden="true"><BellRing size={21} /></span>
+        <span className="settings-icon" aria-hidden="true"><BellRing aria-hidden="true" size={21} /></span>
         <div>
           <h2>Notificações</h2>
           <p>Escolha quais alertas financeiros você deseja receber na Nivra.</p>
@@ -178,8 +178,7 @@ export function NotificationPreferences() {
 
       {state.error ? (
         <div className="notification-preference-feedback">
-          <p className="feedback feedback-error" role="alert">{state.error}</p>
-          {state.loading ? null : <Button onClick={() => void loadPreferences()} type="button" variant="secondary">Tentar novamente</Button>}
+          <Feedback onRetry={state.loading ? undefined : () => void loadPreferences()}>{state.error}</Feedback>
         </div>
       ) : null}
       <p aria-live="polite" className="notification-preference-status">{state.success}</p>

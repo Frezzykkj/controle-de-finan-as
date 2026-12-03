@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
+from services.civil_date import user_today
 from services.categoria_service import listar_categorias_formatadas
 from services.conta_service import listar_contas_formatadas
 from services.transacao_service import localizar_transacoes_lumi_service
@@ -187,7 +188,7 @@ def criar_proposta_da_mensagem(
             "description": simple_expense.group("description").strip(),
             "conta": simple_expense.group("account").strip(),
             "categoria": simple_expense.group("category").strip(),
-            "data": (today or date.today()).isoformat(),
+            "data": (today or user_today(usuario_id)).isoformat(),
         }
     amount = _parse_amount(message)
     warnings: list[str] = []

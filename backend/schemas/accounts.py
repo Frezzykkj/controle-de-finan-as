@@ -1,7 +1,10 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from backend.schemas.money import Money, PositiveMoney
 
 
 AccountType = Literal["corrente", "poupanca", "digital", "dinheiro", "outro"]
@@ -11,7 +14,7 @@ class AccountCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nome: str = Field(min_length=1, max_length=60)
     tipo: AccountType = "digital"
-    saldo_inicial: float = 0
+    saldo_inicial: Money = Decimal("0.00")
 
 
 class AccountUpdate(AccountCreate):
@@ -39,16 +42,20 @@ class AccountResponse(BaseModel):
     ultima_sincronizacao_em: datetime | None = None
 
 
-class TransferCreate(BaseModel):
+class TransferPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     conta_origem_id: int = Field(ge=1)
     conta_destino_id: int = Field(ge=1)
-    valor: float = Field(gt=0)
+    valor: PositiveMoney
     descricao: str | None = Field(default=None, max_length=255)
     data: str
 
 
-class TransferUpdate(TransferCreate):
+class TransferCreate(TransferPayload):
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=64)
+
+
+class TransferUpdate(TransferPayload):
     pass
 
 

@@ -1,6 +1,8 @@
 import unittest
 from pathlib import Path
 
+from tests.db_support import scratch_db_path
+
 from alembic import command
 from sqlalchemy import create_engine, text
 
@@ -9,7 +11,7 @@ from database.migrations import get_alembic_config
 
 class BudgetMigrationTests(unittest.TestCase):
     def setUp(self):
-        self.database = Path(__file__).resolve().parents[1] / "storage" / "test_budget_migration.db"
+        self.database = scratch_db_path("test_budget_migration.db")
         self.database.unlink(missing_ok=True)
         self.engine = create_engine(f"sqlite+pysqlite:///{self.database.as_posix()}", future=True)
 

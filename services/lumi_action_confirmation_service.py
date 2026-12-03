@@ -398,4 +398,7 @@ def executar_acao_confirmada(
         detectar_candidatos_conciliacao_service(usuario_id)
     except Exception:
         logger.warning("lumi_action_reconciliation_refresh_failed")
+    from services.financial_threshold_alert_service import best_effort_evaluate_spending
+
+    best_effort_evaluate_spending(usuario_id)
     return ActionConfirmation(None, str(action_type), payload, "executed", _parse_datetime(expires_at), transaction_id)

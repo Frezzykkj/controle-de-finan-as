@@ -3,13 +3,19 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { useAuth } from "../app/providers";
+import { useLumiAvailability } from "../components/assistant/useLumiAvailability";
+import { CategoryBreakdown } from "../components/finance/CategoryBreakdown";
+import { MovementRow, movementKey, movementsFromPage } from "../components/finance/MovementRow";
+import type { Movement } from "../components/finance/MovementRow";
+import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Feedback } from "../components/ui/Feedback";
 import { PageHeader } from "../components/ui/PageHeader";
 import { api } from "../services/api";
-import type { Account, FinancialInsights, InsightSeverity, ProfitSummary, Transaction } from "../types";
-import { formatCurrency, formatDate, getCurrentMonthRange } from "../utils/formatters";
+import type { Account, FinancialInsights, InsightSeverity, ProfitSummary } from "../types";
+import { formatCurrency, formatDate, formatDateTime, formatMonth, getCurrentMonthRange, todayISO } from "../utils/formatters";
+import { monthResult } from "../utils/monthResult.js";
 
 const frequencyLabels = {
   weekly: "Semanal",
@@ -19,15 +25,23 @@ const frequencyLabels = {
   annual: "Anual",
 } as const;
 
+const NEW_TRANSACTION_HREF = "/transactions?new=1#new-transaction";
+
+function greetingFor(hour: number) {
+  return hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
+}
+
 export function DashboardPage() {
   const { user } = useAuth();
+  const lumi = useLumiAvailability();
   const period = useMemo(getCurrentMonthRange, []);
   const [profit, setProfit] = useState<ProfitSummary | null>(null);
-  const [transactions, setTransactions] = useState<Transaction[] | null>(null);
+  const [recent, setRecent] = useState<Movement[] | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [insights, setInsights] = useState<FinancialInsights | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!user) return;
@@ -36,23 +50,24 @@ export function DashboardPage() {
         setLoading(true);
         setError("");
         setProfit(null);
-        setTransactions(null);
+        setRecent(null);
         setAccounts(null);
         setInsights(null);
 
-        const [profitResult, transactionResult, accountResult, insightResult] = await Promise.allSettled([
+        const [profitResult, recentResult, accountResult, insightResult] = await Promise.allSettled([
           api.getProfit(period.start, period.end),
-          api.getTransactions(undefined, new Date().toISOString().slice(0, 10)),
+          // Only the 5 rows shown, already dated up to today.
+          api.getMovementPage({ endDate: todayISO(), limit: 5, offset: 0 }),
           api.getAccounts(),
           api.getInsights(period.start, period.monthEnd),
         ]);
 
         if (profitResult.status === "fulfilled") setProfit(profitResult.value);
-        if (transactionResult.status === "fulfilled") setTransactions(transactionResult.value.slice(0, 5));
+        if (recentResult.status === "fulfilled") setRecent(movementsFromPage(recentResult.value.items));
         if (accountResult.status === "fulfilled") setAccounts(accountResult.value);
         if (insightResult.status === "fulfilled") setInsights(insightResult.value);
 
-        if ([profitResult, transactionResult, accountResult, insightResult].some((result) => result.status === "rejected")) {
+        if ([profitResult, recentResult, accountResult, insightResult].some((result) => result.status === "rejected")) {
           setError("Não foi possível carregar parte do seu resumo financeiro.");
         }
       } catch {
@@ -63,11 +78,10 @@ export function DashboardPage() {
     }
 
     void loadDashboard();
-  }, [period.end, period.monthEnd, period.start, user]);
+  }, [period.end, period.monthEnd, period.start, user, attempt]);
 
-  const firstName = user?.usuario.split(" ")[0] ?? "";
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
+  const firstName = user?.usuario.trim().split(/\s+/)[0] ?? "";
+  const greeting = greetingFor(new Date().getHours());
   const totalBalance = accounts?.reduce((total, account) => total + account.saldo_atual, 0) ?? 0;
   const bankAccounts = accounts?.filter((account) => account.origem === "open_finance") ?? [];
   const bankSyncDates = bankAccounts
@@ -78,54 +92,103 @@ export function DashboardPage() {
   const recentTrendPoints = insights?.monthly_trend.points.slice(-4) ?? [];
   const trendMaximum = Math.max(...recentTrendPoints.map((point) => point.expenses), 1);
   const expenseTrendDirection = insights?.monthly_trend.expense_direction;
+  const result = profit ? monthResult(profit.lucro) : null;
   const insightIcon = (severity: InsightSeverity) => {
     if (severity === "danger" || severity === "warning") return <AlertTriangle aria-hidden="true" size={20} />;
     if (severity === "positive") return <CheckCircle2 aria-hidden="true" size={20} />;
     return <Info aria-hidden="true" size={20} />;
   };
 
+  const balanceCaption = accounts === null
+    ? "Não foi possível carregar este valor."
+    : accounts.length === 0
+      ? "Adicione uma conta ou conecte um banco de demonstração em Contas."
+      : `Somado entre ${accounts.length} ${accounts.length === 1 ? "conta" : "contas"}${bankAccounts.length ? ` · ${bankAccounts.length} ${bankAccounts.length === 1 ? "saldo bancário" : "saldos bancários"}${latestBankSync ? ` atualizados em ${formatDateTime(latestBankSync)}` : ""}` : ""}`;
+
   return (
     <div className="page-stack">
       <PageHeader
-        action={<Link className="button button-primary" to="/transactions?new=1#new-transaction"><Plus size={18} />Nova transação</Link>}
+        action={<Button to={NEW_TRANSACTION_HREF}><Plus aria-hidden="true" size={18} />Nova transação</Button>}
         description="Veja o que importa nas suas finanças agora."
         eyebrow={period.label}
-        title={`${greeting}, ${firstName}`}
+        title={firstName ? `${greeting}, ${firstName}` : greeting}
       />
 
-      {error ? <Feedback>{error}</Feedback> : null}
+      {error ? <Feedback onRetry={loading ? undefined : () => setAttempt((current) => current + 1)}>{error}</Feedback> : null}
 
       <Card className="balance-card">
         <div>
           <span className="card-label">Saldo registrado</span>
           {loading ? <span className="skeleton skeleton-value" /> : <strong>{accounts === null ? "—" : formatCurrency(totalBalance)}</strong>}
-          <small>{accounts === null ? "Não foi possível carregar este valor." : accounts.length ? `Somado entre ${accounts.length} ${accounts.length === 1 ? "conta" : "contas"}${bankAccounts.length ? ` · ${bankAccounts.length} ${bankAccounts.length === 1 ? "saldo bancário" : "saldos bancários"}${latestBankSync ? ` atualizados em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(latestBankSync))}` : ""}` : ""}` : "Adicione uma conta ou conecte um banco de demonstração em Contas."}</small>
+          <small>{loading ? <span className="skeleton skeleton-line" /> : accounts === null ? "Não foi possível carregar este valor." : balanceCaption}</small>
         </div>
         <span className="balance-icon"><CircleDollarSign aria-hidden="true" size={26} /></span>
       </Card>
 
       <section aria-label="Resumo do mês" className="summary-grid">
         <Card className="summary-card">
-          <span className="summary-icon income"><ArrowDownLeft size={18} /></span>
+          <span className="summary-icon income"><ArrowDownLeft aria-hidden="true" size={18} /></span>
           <span>Entradas</span>
           {loading ? <span className="skeleton skeleton-line" /> : <strong>{profit === null ? "—" : formatCurrency(profit.entrada)}</strong>}
         </Card>
         <Card className="summary-card">
-          <span className="summary-icon expense"><ArrowUpRight size={18} /></span>
+          <span className="summary-icon expense"><ArrowUpRight aria-hidden="true" size={18} /></span>
           <span>Gastos</span>
           {loading ? <span className="skeleton skeleton-line" /> : <strong>{profit === null ? "—" : formatCurrency(profit.saida)}</strong>}
           {!loading && insights?.comparison.expense_change_percent !== null && insights?.comparison.expense_change_percent !== undefined ? (
             <small>{Math.abs(insights.comparison.expense_change_percent).toFixed(0)}% {insights.comparison.expense_change_percent >= 0 ? "acima" : "abaixo"} do período anterior</small>
           ) : null}
         </Card>
-        <Card className="summary-card">
-          <span className="summary-icon savings"><CircleDollarSign size={18} /></span>
-          <span>Economizado</span>
-          {loading ? <span className="skeleton skeleton-line" /> : <strong>{profit === null ? "—" : formatCurrency(Math.max(profit.lucro, 0))}</strong>}
+        <Card className={`summary-card${profit && profit.lucro < 0 ? " summary-card-deficit" : ""}`}>
+          <span className={`summary-icon ${profit && profit.lucro < 0 ? "expense" : "savings"}`}>
+            {profit && profit.lucro < 0 ? <TrendingDown aria-hidden="true" size={18} /> : <CircleDollarSign aria-hidden="true" size={18} />}
+          </span>
+          <span>{result?.label ?? "Resultado do mês"}</span>
+          {loading ? <span className="skeleton skeleton-line" /> : <strong className={result?.tone}>{result?.value ?? "—"}</strong>}
+          {!loading && profit && profit.lucro < 0 ? <small>Os gastos passaram as entradas neste mês.</small> : null}
         </Card>
       </section>
 
-      <section aria-label="Projeção e cartões" className="insight-overview-grid">
+      <Card className="attention-card">
+        <div className="card-heading">
+          <div>
+            <span className="section-kicker">Sua atenção</span>
+            <h2>O que merece atenção</h2>
+          </div>
+        </div>
+        {loading ? (
+          <div className="attention-list" aria-label="Analisando suas finanças">
+            {[1, 2].map((item) => <span className="skeleton skeleton-row" key={item} />)}
+          </div>
+        ) : insights === null ? (
+          <p className="section-unavailable">Os alertas estão temporariamente indisponíveis. Seu resumo financeiro continua acima.</p>
+        ) : insights.attention.length === 0 ? (
+          <div className="insight-empty">
+            <strong>Nada pedindo atenção agora</strong>
+            <p>Quando um gasto, cartão ou orçamento sair do esperado, o aviso aparece aqui.</p>
+          </div>
+        ) : (
+          <div className="attention-list">
+            {insights.attention.map((item) => (
+              <div className={`attention-item attention-${item.severity}`} key={item.code}>
+                <span>{insightIcon(item.severity)}</span>
+                <div>
+                  <strong>{item.title}</strong>
+                  <p>{item.description}</p>
+                  {item.action_path && item.action_label ? <Link className="attention-action" to={item.action_path}>{item.action_label}<ArrowRight aria-hidden="true" size={14} /></Link> : null}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="attention-note">
+          Análises automáticas por regras claras.
+          {lumi.status === "disabled" ? " A Lumi ainda está em preparação." : null}
+          {lumi.status === "enabled" ? <> Quer entender melhor? <Link to="/lumi">Pergunte à Lumi</Link>.</> : null}
+        </p>
+      </Card>
+
+      <section aria-label="Projeção e gastos por categoria" className="insight-detail-grid">
         <Card className="insight-overview-card">
           <div className="card-heading card-heading-row">
             <div>
@@ -157,6 +220,10 @@ export function DashboardPage() {
           )}
         </Card>
 
+        <CategoryBreakdown insights={insights} loading={loading} />
+      </section>
+
+      <section aria-label="Cartões e maiores gastos" className="insight-detail-grid">
         <Card className="insight-overview-card">
           <div className="card-heading card-heading-row">
             <div>
@@ -176,7 +243,7 @@ export function DashboardPage() {
             <div className="insight-empty">
               <strong>Nenhum cartão ativo</strong>
               <p>Adicione um cartão para acompanhar limite e faturas.</p>
-              <Link className="text-link" to="/cards">Ir para cartões <ArrowRight size={16} /></Link>
+              <Link className="text-link" to="/cards">Ir para cartões <ArrowRight aria-hidden="true" size={16} /></Link>
             </div>
           ) : (
             <>
@@ -196,51 +263,7 @@ export function DashboardPage() {
                 <span>{insights.card_commitment.committed_percent?.toFixed(0) ?? "—"}% comprometido</span>
                 <span>{formatCurrency(insights.card_commitment.total_available)} disponível</span>
               </div>
-              <Link className="text-link insight-overview-link" to="/cards">Ver {insights.card_commitment.active_cards === 1 ? "cartão" : `${insights.card_commitment.active_cards} cartões`} <ArrowRight size={16} /></Link>
-            </>
-          )}
-        </Card>
-      </section>
-
-      <section aria-label="Tendências e maiores gastos" className="insight-detail-grid">
-        <Card className="insight-detail-card">
-          <div className="card-heading card-heading-row">
-            <div>
-              <span className="section-kicker">Tendência recente</span>
-              <h2>Evolução dos gastos</h2>
-            </div>
-            <span className="insight-overview-icon">
-              {expenseTrendDirection === "down" ? <TrendingDown aria-hidden="true" size={20} /> : <TrendingUp aria-hidden="true" size={20} />}
-            </span>
-          </div>
-          {loading ? (
-            <div aria-label="Calculando tendência" className="insight-overview-loading">
-              <span className="skeleton skeleton-line" />
-              <span className="skeleton skeleton-row" />
-            </div>
-          ) : insights === null ? (
-            <p className="section-unavailable">A tendência está temporariamente indisponível.</p>
-          ) : recentTrendPoints.every((point) => point.expenses === 0) ? (
-            <div className="insight-empty">
-              <strong>Ainda não há histórico suficiente</strong>
-              <p>Os próximos meses formarão uma comparação automática dos seus gastos.</p>
-            </div>
-          ) : (
-            <>
-              <div className="trend-summary">
-                <strong>{insights.monthly_trend.expense_change_percent === null ? "Histórico inicial" : `${Math.abs(insights.monthly_trend.expense_change_percent).toFixed(0)}%`}</strong>
-                <span>{expenseTrendDirection === "up" ? "de aumento" : expenseTrendDirection === "down" ? "de redução" : expenseTrendDirection === "stable" ? "sem variação relevante" : "sem base anterior"}</span>
-              </div>
-              <div className="trend-bars">
-                {recentTrendPoints.map((point) => (
-                  <div className="trend-bar-item" key={point.month}>
-                    <span className="trend-bar-value">{formatCurrency(point.expenses)}</span>
-                    <span className="trend-bar-track"><i style={{ height: `${Math.max(6, (point.expenses / trendMaximum) * 100)}%` }} /></span>
-                    <small>{new Intl.DateTimeFormat("pt-BR", { month: "short" }).format(new Date(`${point.month}-02T12:00:00`)).replace(".", "")}</small>
-                  </div>
-                ))}
-              </div>
-              <p className="insight-overview-note">Comparação de {insights.monthly_trend.comparison_basis === "same_day" ? "períodos equivalentes até o mesmo dia" : "meses completos"}.</p>
+              <Link className="text-link insight-overview-link" to="/cards">Ver {insights.card_commitment.active_cards === 1 ? "cartão" : `${insights.card_commitment.active_cards} cartões`} <ArrowRight aria-hidden="true" size={16} /></Link>
             </>
           )}
         </Card>
@@ -276,13 +299,55 @@ export function DashboardPage() {
                   <strong>{formatCurrency(expense.amount)}</strong>
                 </div>
               ))}
-              <Link className="text-link insight-overview-link" to="/transactions">Ver movimentações <ArrowRight size={16} /></Link>
+              <Link className="text-link insight-overview-link" to="/transactions?tipo=saida&periodo=mes">Ver despesas do mês <ArrowRight aria-hidden="true" size={16} /></Link>
             </div>
           )}
         </Card>
       </section>
 
-      <section aria-label="Recorrências e gastos fora do padrão" className="insight-detail-grid" id="recurrences">
+      <section aria-label="Tendência e recorrências" className="insight-detail-grid" id="recurrences">
+        <Card className="insight-detail-card">
+          <div className="card-heading card-heading-row">
+            <div>
+              <span className="section-kicker">Tendência recente</span>
+              <h2>Evolução dos gastos</h2>
+            </div>
+            <span className="insight-overview-icon">
+              {expenseTrendDirection === "down" ? <TrendingDown aria-hidden="true" size={20} /> : <TrendingUp aria-hidden="true" size={20} />}
+            </span>
+          </div>
+          {loading ? (
+            <div aria-label="Calculando tendência" className="insight-overview-loading">
+              <span className="skeleton skeleton-line" />
+              <span className="skeleton skeleton-row" />
+            </div>
+          ) : insights === null ? (
+            <p className="section-unavailable">A tendência está temporariamente indisponível.</p>
+          ) : recentTrendPoints.every((point) => point.expenses === 0) ? (
+            <div className="insight-empty">
+              <strong>Ainda não há histórico suficiente</strong>
+              <p>Os próximos meses formarão uma comparação automática dos seus gastos.</p>
+            </div>
+          ) : (
+            <>
+              <div className="trend-summary">
+                <strong>{insights.monthly_trend.expense_change_percent === null ? "Histórico inicial" : `${Math.abs(insights.monthly_trend.expense_change_percent).toFixed(0)}%`}</strong>
+                <span>{expenseTrendDirection === "up" ? "de aumento" : expenseTrendDirection === "down" ? "de redução" : expenseTrendDirection === "stable" ? "sem variação relevante" : "sem base anterior"}</span>
+              </div>
+              <div className="trend-bars">
+                {recentTrendPoints.map((point) => (
+                  <div className="trend-bar-item" key={point.month}>
+                    <span className="trend-bar-value">{formatCurrency(point.expenses)}</span>
+                    <span className="trend-bar-track"><i style={{ height: `${Math.max(6, (point.expenses / trendMaximum) * 100)}%` }} /></span>
+                    <small>{formatMonth(point.month)}</small>
+                  </div>
+                ))}
+              </div>
+              <p className="insight-overview-note">Comparação de {insights.monthly_trend.comparison_basis === "same_day" ? "períodos equivalentes até o mesmo dia" : "meses completos"}.</p>
+            </>
+          )}
+        </Card>
+
         <Card className="insight-detail-card">
           <div className="card-heading card-heading-row">
             <div>
@@ -320,7 +385,9 @@ export function DashboardPage() {
             </div>
           )}
         </Card>
+      </section>
 
+      <div className="insight-detail-grid">
         <Card className="insight-detail-card">
           <div className="card-heading card-heading-row">
             <div>
@@ -338,7 +405,7 @@ export function DashboardPage() {
           ) : insights.unusual_expenses.length === 0 ? (
             <div className="insight-empty">
               <strong>Nenhum gasto relevante fora do padrão</strong>
-              <p>A comparação usa somente o histórico anterior de cada movimentação.</p>
+              <p>A comparação usa somente o histórico anterior de cada transação.</p>
             </div>
           ) : (
             <div className="financial-pattern-list">
@@ -354,85 +421,41 @@ export function DashboardPage() {
                   </span>
                 </div>
               ))}
-              <Link className="text-link insight-overview-link" to="/transactions">Ver movimentações <ArrowRight size={16} /></Link>
+              <Link className="text-link insight-overview-link" to="/transactions?tipo=saida&periodo=mes">Ver despesas do mês <ArrowRight aria-hidden="true" size={16} /></Link>
             </div>
           )}
-        </Card>
-      </section>
-
-      <div className="dashboard-grid">
-        <Card className="attention-card">
-          <div className="card-heading">
-            <div>
-              <span className="section-kicker">Sua atenção</span>
-              <h2>O que merece atenção</h2>
-            </div>
-          </div>
-          {loading ? (
-            <div className="attention-list" aria-label="Analisando suas finanças">
-              {[1, 2].map((item) => <span className="skeleton skeleton-row" key={item} />)}
-            </div>
-          ) : insights === null ? (
-            <p className="section-unavailable">Os insights estão temporariamente indisponíveis. Seu resumo financeiro continua acima.</p>
-          ) : (
-            <div className="attention-list">
-              {insights.attention.map((item) => (
-                <div className={`attention-item attention-${item.severity}`} key={item.code}>
-                  <span>{insightIcon(item.severity)}</span>
-                  <div>
-                    <strong>{item.title}</strong>
-                    <p>{item.description}</p>
-                    {item.action_path && item.action_label ? <Link className="attention-action" to={item.action_path}>{item.action_label}<ArrowRight size={14} /></Link> : null}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          <p className="attention-note">Análises automáticas por regras claras. A Lumi ainda está em preparação.</p>
         </Card>
 
         <Card className="recent-card">
           <div className="card-heading card-heading-row">
             <div>
-              <span className="section-kicker">Movimentações</span>
+              <span className="section-kicker">Transações</span>
               <h2>Transações recentes</h2>
             </div>
-            <Link className="text-link" to="/transactions">Ver todas <ArrowRight size={16} /></Link>
+            <Link className="text-link" to="/transactions">Ver todas <ArrowRight aria-hidden="true" size={16} /></Link>
           </div>
 
           {loading ? (
             <div className="transaction-list" aria-label="Carregando transações">
               {[1, 2, 3].map((item) => <span className="skeleton skeleton-row" key={item} />)}
             </div>
-          ) : transactions === null ? (
+          ) : recent === null ? (
             <p className="section-unavailable">Não foi possível carregar as transações recentes.</p>
-          ) : transactions.length === 0 ? (
+          ) : recent.length === 0 ? (
             <EmptyState
-              action={<Link className="button button-secondary" to="/accounts">Conectar banco de demonstração</Link>}
-              description="Conecte um banco de demonstração ou adicione sua primeira movimentação para começar a acompanhar suas finanças."
+              action={(
+                <div className="empty-state-actions">
+                  <Button size="sm" to={NEW_TRANSACTION_HREF}><Plus aria-hidden="true" size={16} />Adicionar transação</Button>
+                  <Button size="sm" to="/accounts" variant="secondary">Conectar banco de demonstração</Button>
+                </div>
+              )}
+              description="Adicione sua primeira transação ou conecte um banco de demonstração para começar a acompanhar suas finanças."
               icon={ReceiptText}
               title="Nenhuma transação ainda"
             />
           ) : (
             <div className="transaction-list">
-              {transactions.map((transaction) => {
-                const isIncome = transaction.tipo === "entrada";
-                return (
-                  <div className="transaction-row" key={`${transaction.origem}-${transaction.id}`}>
-                    <span className={`transaction-icon ${isIncome ? "income" : "expense"}`}>
-                      {isIncome ? <ArrowDownLeft size={18} /> : <ArrowUpRight size={18} />}
-                    </span>
-                    <span className="transaction-info">
-                      <span className="transaction-title-line"><strong>{transaction.comentario || transaction.categoria || (isIncome ? "Receita" : "Despesa")}</strong>{transaction.numero_parcela && transaction.quantidade_parcelas ? <span className="installment-badge static">{transaction.numero_parcela}/{transaction.quantidade_parcelas}</span> : null}</span>
-                      <small>{transaction.categoria || "Sem categoria"} · {transaction.conta} · {formatDate(transaction.data)}</small>
-                      <span className="transaction-origin-line"><span className={`transaction-origin ${transaction.conciliada_com_banco ? "reconciled" : transaction.origem === "open_finance" ? "bank" : "manual"}`}>{transaction.conciliada_com_banco ? "Manual + Banco" : transaction.origem === "open_finance" ? "Banco" : "Manual"}</span>{transaction.neutra ? <span className="transaction-origin neutral">Transferência interna</span> : null}</span>
-                    </span>
-                    <strong className={isIncome ? "amount-income" : "amount-expense"}>
-                      {isIncome ? "+" : "−"} {formatCurrency(transaction.valor)}
-                    </strong>
-                  </div>
-                );
-              })}
+              {recent.map((movement) => <MovementRow key={movementKey(movement)} movement={movement} />)}
             </div>
           )}
         </Card>

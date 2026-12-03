@@ -1,5 +1,6 @@
 import calendar
 from datetime import date, timedelta
+from decimal import Decimal
 
 from repositories.cartao_repo import (
     alterar_status_cartao,
@@ -19,8 +20,17 @@ from repositories.cartao_repo import (
     pagar_fatura_atomico,
 )
 from services.categoria_service import obter_categoria
+from services.civil_date import today_in, user_today
 from services.conta_service import obter_conta_ativa
 from services.finance_validations import limpar_descricao, validar_data_financeira
+from services.transacao_service import best_effort_evaluate_spending
+
+
+_CENT = Decimal("0.01")
+
+
+def _money(value: object) -> Decimal:
+    return Decimal(str(value)).quantize(_CENT)
 
 
 def _data_limitada(ano: int, mes: int, dia: int) -> date:
@@ -64,12 +74,15 @@ def calcular_ciclo_fatura(
 def calcular_status_fatura(
     data_fechamento: str,
     data_vencimento: str,
-    valor_pago: float,
-    valor_total: float,
+    valor_pago: float | Decimal,
+    valor_total: float | Decimal,
     hoje: date | None = None,
 ) -> str:
-    referencia = hoje or date.today()
-    if valor_total > 0 and valor_pago + 0.005 >= valor_total:
+    # Fallback only for direct calls; services always pass the user's date.
+    referencia = hoje or today_in(None)
+    total = _money(valor_total)
+    pago = _money(valor_pago)
+    if total > 0 and pago >= total:
         return "paga"
     if referencia > date.fromisoformat(data_vencimento):
         return "vencida"
@@ -78,7 +91,12 @@ def calcular_status_fatura(
     return "aberta"
 
 
-def _validar_cartao(nome: str, limite_total: float, fechamento: int, vencimento: int) -> str:
+def _validar_cartao(
+    nome: str,
+    limite_total: float | Decimal,
+    fechamento: int,
+    vencimento: int,
+) -> str:
     nome_limpo = nome.strip()
     if not nome_limpo:
         raise ValueError("Informe um nome para o cartao.")
@@ -102,9 +120,12 @@ def _formatar_cartao(cartao: tuple, fatura_atual: dict | None = None) -> dict:
         ativo,
         limite_utilizado,
     ) = cartao
-    total = max(float(limite_total), 0.0)
-    utilizado = max(float(limite_utilizado), 0.0)
-    disponivel = max(total - utilizado, 0.0)
+    total_decimal = max(_money(limite_total), Decimal("0.00"))
+    utilizado_decimal = max(_money(limite_utilizado), Decimal("0.00"))
+    disponivel_decimal = max(total_decimal - utilizado_decimal, Decimal("0.00"))
+    total = float(total_decimal)
+    utilizado = float(utilizado_decimal)
+    disponivel = float(disponivel_decimal)
     return {
         "id": cartao_id,
         "usuario_id": usuario_id,
@@ -145,6 +166,10 @@ def _formatar_compra(compra: tuple) -> dict:
     }
 
 
+def _fatura_atual_formatada(cartao: tuple, hoje: date) -> dict:
+    return _formatar_fatura(_garantir_fatura_cartao(cartao, hoje), hoje)
+
+
 def _formatar_fatura(fatura: tuple, hoje: date | None = None) -> dict:
     (
         fatura_id,
@@ -176,8 +201,8 @@ def _formatar_fatura(fatura: tuple, hoje: date | None = None) -> dict:
         "status": calcular_status_fatura(
             data_fechamento,
             data_vencimento,
-            float(valor_pago),
-            float(valor_total),
+            _money(valor_pago),
+            _money(valor_total),
             hoje,
         ),
         "data_pagamento": data_pagamento,
@@ -206,14 +231,18 @@ def _garantir_fatura_cartao(cartao: tuple, data_compra: str | date) -> tuple:
 
 
 def criar_cartao_service(
-    usuario_id: int, nome: str, limite_total: float, fechamento: int, vencimento: int
+    usuario_id: int,
+    nome: str,
+    limite_total: float | Decimal,
+    fechamento: int,
+    vencimento: int,
 ) -> dict:
     nome_limpo = _validar_cartao(nome, limite_total, fechamento, vencimento)
     cartao_id = criar_cartao(usuario_id, nome_limpo, limite_total, fechamento, vencimento)
     cartao = buscar_cartao(cartao_id, usuario_id)
     if cartao is None:
         raise ValueError("Cartao nao encontrado.")
-    return _formatar_cartao(cartao, _formatar_fatura(_garantir_fatura_cartao(cartao, date.today())))
+    return _formatar_cartao(cartao, _fatura_atual_formatada(cartao, user_today(usuario_id)))
 
 
 def listar_cartoes_formatados(
@@ -223,7 +252,7 @@ def listar_cartoes_formatados(
     hoje: date | None = None,
 ) -> list[dict]:
     resultado = []
-    referencia = hoje or date.today()
+    referencia = hoje or user_today(usuario_id)
     for cartao in listar_cartoes(usuario_id, incluir_inativos):
         fatura = _garantir_fatura_cartao(cartao, referencia)
         resultado.append(_formatar_cartao(cartao, _formatar_fatura(fatura, referencia)))
@@ -234,7 +263,7 @@ def atualizar_cartao_service(
     cartao_id: int,
     usuario_id: int,
     nome: str,
-    limite_total: float,
+    limite_total: float | Decimal,
     fechamento: int,
     vencimento: int,
 ) -> dict:
@@ -242,13 +271,16 @@ def atualizar_cartao_service(
     atual = buscar_cartao(cartao_id, usuario_id)
     if atual is None:
         raise ValueError("Cartao nao encontrado.")
-    if limite_total + 0.005 < float(atual[7]):
+    if _money(limite_total) < _money(atual[7]):
         raise ValueError("O novo limite nao pode ser menor que o valor utilizado.")
-    atualizar_cartao(cartao_id, usuario_id, nome_limpo, limite_total, fechamento, vencimento)
+    if not atualizar_cartao(
+        cartao_id, usuario_id, nome_limpo, limite_total, fechamento, vencimento
+    ):
+        raise ValueError("O novo limite nao pode ser menor que o valor utilizado.")
     cartao = buscar_cartao(cartao_id, usuario_id)
     if cartao is None:
         raise ValueError("Cartao nao encontrado.")
-    return _formatar_cartao(cartao, _formatar_fatura(_garantir_fatura_cartao(cartao, date.today())))
+    return _formatar_cartao(cartao, _fatura_atual_formatada(cartao, user_today(usuario_id)))
 
 
 def alterar_status_cartao_service(cartao_id: int, usuario_id: int, ativo: bool) -> dict:
@@ -258,14 +290,14 @@ def alterar_status_cartao_service(cartao_id: int, usuario_id: int, ativo: bool) 
     cartao = buscar_cartao(cartao_id, usuario_id)
     if cartao is None:
         raise ValueError("Cartao nao encontrado.")
-    return _formatar_cartao(cartao, _formatar_fatura(_garantir_fatura_cartao(cartao, date.today())))
+    return _formatar_cartao(cartao, _fatura_atual_formatada(cartao, user_today(usuario_id)))
 
 
 def obter_fatura_atual_service(cartao_id: int, usuario_id: int) -> dict:
     cartao = buscar_cartao(cartao_id, usuario_id)
     if cartao is None:
         raise ValueError("Cartao nao encontrado.")
-    return _formatar_fatura(_garantir_fatura_cartao(cartao, date.today()))
+    return _fatura_atual_formatada(cartao, user_today(usuario_id))
 
 
 def listar_faturas_service(
@@ -277,7 +309,7 @@ def listar_faturas_service(
     cartao = buscar_cartao(cartao_id, usuario_id)
     if cartao is None:
         raise ValueError("Cartao nao encontrado.")
-    referencia = hoje or date.today()
+    referencia = hoje or user_today(usuario_id)
     _garantir_fatura_cartao(cartao, referencia)
     return [
         _formatar_fatura(fatura, referencia)
@@ -289,7 +321,7 @@ def obter_fatura_service(fatura_id: int, usuario_id: int) -> dict:
     fatura = buscar_fatura(fatura_id, usuario_id)
     if fatura is None:
         raise ValueError("Fatura nao encontrada.")
-    resultado = _formatar_fatura(fatura)
+    resultado = _formatar_fatura(fatura, user_today(usuario_id))
     resultado["compras"] = [
         _formatar_compra(compra) for compra in listar_compras_fatura(fatura_id, usuario_id)
     ]
@@ -299,7 +331,7 @@ def obter_fatura_service(fatura_id: int, usuario_id: int) -> dict:
 def _validar_compra(
     cartao_id: int,
     usuario_id: int,
-    valor: float,
+    valor: float | Decimal,
     descricao: str | None,
     categoria_id: int,
     data_compra: str,
@@ -321,7 +353,7 @@ def _validar_compra(
 def criar_compra_service(
     cartao_id: int,
     usuario_id: int,
-    valor: float,
+    valor: float | Decimal,
     descricao: str | None,
     categoria_id: int,
     data_compra: str,
@@ -329,17 +361,22 @@ def criar_compra_service(
     cartao, descricao_limpa = _validar_compra(
         cartao_id, usuario_id, valor, descricao, categoria_id, data_compra
     )
-    if float(cartao[7]) + valor > float(cartao[3]) + 0.005:
+    if _money(cartao[7]) + _money(valor) > _money(cartao[3]):
         raise ValueError("Limite insuficiente para esta compra.")
     fatura = _garantir_fatura_cartao(cartao, data_compra)
-    if float(fatura[9]) > 0:
+    if _money(fatura[9]) > 0:
         raise ValueError("Nao e possivel adicionar uma compra a uma fatura paga.")
     compra_id = criar_compra(
         cartao_id, int(fatura[0]), usuario_id, valor, descricao_limpa, categoria_id, data_compra
     )
+    if not compra_id:
+        raise ValueError(
+            "Limite insuficiente ou fatura paga durante o registro da compra."
+        )
     compra = buscar_compra(compra_id, usuario_id)
     if compra is None:
         raise ValueError("Compra nao encontrada.")
+    best_effort_evaluate_spending(usuario_id)
     return _formatar_compra(compra)
 
 
@@ -347,7 +384,7 @@ def atualizar_compra_service(
     compra_id: int,
     cartao_id: int,
     usuario_id: int,
-    valor: float,
+    valor: float | Decimal,
     descricao: str | None,
     categoria_id: int,
     data_compra: str,
@@ -356,20 +393,20 @@ def atualizar_compra_service(
     if compra_atual is None:
         raise ValueError("Compra nao encontrada.")
     fatura_atual = buscar_fatura(int(compra_atual[3]), usuario_id)
-    if fatura_atual is None or float(fatura_atual[9]) > 0:
+    if fatura_atual is None or _money(fatura_atual[9]) > 0:
         raise ValueError("Compras de uma fatura paga nao podem ser alteradas.")
     cartao, descricao_limpa = _validar_compra(
         cartao_id, usuario_id, valor, descricao, categoria_id, data_compra
     )
-    utilizado_ajustado = float(cartao[7])
+    utilizado_ajustado = _money(cartao[7])
     if int(compra_atual[1]) == cartao_id:
-        utilizado_ajustado -= float(compra_atual[4])
-    if utilizado_ajustado + valor > float(cartao[3]) + 0.005:
+        utilizado_ajustado -= _money(compra_atual[4])
+    if utilizado_ajustado + _money(valor) > _money(cartao[3]):
         raise ValueError("Limite insuficiente para esta compra.")
     nova_fatura = _garantir_fatura_cartao(cartao, data_compra)
-    if float(nova_fatura[9]) > 0:
+    if _money(nova_fatura[9]) > 0:
         raise ValueError("Nao e possivel mover a compra para uma fatura paga.")
-    atualizar_compra(
+    if not atualizar_compra(
         compra_id,
         usuario_id,
         cartao_id,
@@ -378,10 +415,14 @@ def atualizar_compra_service(
         descricao_limpa,
         categoria_id,
         data_compra,
-    )
+    ):
+        raise ValueError(
+            "Limite insuficiente ou fatura paga durante a atualizacao da compra."
+        )
     atualizada = buscar_compra(compra_id, usuario_id)
     if atualizada is None:
         raise ValueError("Compra nao encontrada.")
+    best_effort_evaluate_spending(usuario_id)
     return _formatar_compra(atualizada)
 
 
@@ -390,7 +431,7 @@ def deletar_compra_service(compra_id: int, usuario_id: int) -> bool:
     if compra is None:
         return False
     fatura = buscar_fatura(int(compra[3]), usuario_id)
-    if fatura is None or float(fatura[9]) > 0:
+    if fatura is None or _money(fatura[9]) > 0:
         raise ValueError("Compras de uma fatura paga nao podem ser excluidas.")
     return deletar_compra(compra_id, usuario_id)
 
@@ -399,17 +440,19 @@ def pagar_fatura_service(
     fatura_id: int, conta_id: int, usuario_id: int, data_pagamento: str
 ) -> dict:
     validar_data_financeira(data_pagamento)
+    if date.fromisoformat(data_pagamento) > user_today(usuario_id):
+        raise ValueError("A data de pagamento da fatura nao pode ser futura.")
     fatura = buscar_fatura(fatura_id, usuario_id)
     if fatura is None:
         raise ValueError("Fatura nao encontrada.")
-    valor_total = float(fatura[8])
-    valor_pago = float(fatura[9])
+    valor_total = _money(fatura[8])
+    valor_pago = _money(fatura[9])
     if valor_pago > 0:
         raise ValueError("Esta fatura ja foi paga.")
     if valor_total <= 0:
         raise ValueError("Esta fatura nao possui compras para pagar.")
     if obter_conta_ativa(conta_id, usuario_id) is None:
         raise ValueError("Conta de pagamento nao encontrada.")
-    if not pagar_fatura_atomico(fatura_id, conta_id, usuario_id, valor_total, data_pagamento):
+    if not pagar_fatura_atomico(fatura_id, conta_id, usuario_id, data_pagamento):
         raise ValueError("Esta fatura ja foi paga ou os dados de pagamento sao invalidos.")
     return obter_fatura_service(fatura_id, usuario_id)

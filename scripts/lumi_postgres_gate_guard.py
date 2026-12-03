@@ -26,6 +26,9 @@ def _url_parts(raw: str) -> tuple[str, str]:
     return url.host.lower().removeprefix("pooler.").replace("-pooler.", "."), url.database.lower()
 
 
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}  # a throwaway server here can never be Production
+
+
 def test_url_from_env() -> str:
     local = dotenv_values(ROOT / ".env")
     preview_reference = (
@@ -50,7 +53,7 @@ def test_url_from_env() -> str:
         value for name in ("DATABASE_URL", "DATABASE_URL_UNPOOLED")
         for value in (os.environ.get(name), local.get(name)) if value
     ]
-    if p69_raw:
+    if p69_raw and test_host not in _LOCAL_HOSTS:
         preview_raw = preview_reference
         if not preview_raw:
             raise RuntimeError("A referência segura do branch Preview está ausente.")
@@ -65,7 +68,7 @@ def test_url_from_env() -> str:
     else:
         if not any(label in test_db for label in ("test", "gate", "p65", "p69", "lumi")):
             raise RuntimeError("O nome do banco descartável deve conter test, gate, p65, p69 ou lumi.")
-        if not any(production_urls):
+        if not any(production_urls) and test_host not in _LOCAL_HOSTS:
             raise RuntimeError("Referência DATABASE_URL de produção ausente; comparação segura impossível.")
         for production in filter(None, production_urls):
             production_host, _ = _url_parts(production)

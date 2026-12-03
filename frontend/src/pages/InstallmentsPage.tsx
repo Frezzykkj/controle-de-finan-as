@@ -1,18 +1,24 @@
-import { CalendarPlus, CalendarRange } from "lucide-react";
+import { CalendarPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 
 import { InstallmentPlans } from "../components/finance/InstallmentPlans";
+import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Feedback } from "../components/ui/Feedback";
 import { PageHeader } from "../components/ui/PageHeader";
 import { api } from "../services/api";
 import type { Account, Category } from "../types";
 
+/** The transaction form opens with "Parcelado" already selected. */
+const NEW_INSTALLMENT_HREF = "/transactions?new=1&forma=parcelado#new-transaction";
+
 export function InstallmentsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [selectedPlanId, setSelectedPlanId] = useState<number | null>(null);
+  // ?plano=<id> (e.g. from the "3/10" badge in Transações) opens that plan.
+  const [selectedPlanId, setSelectedPlanId] = useState<number | null>(() => Number(searchParams.get("plano")) || null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -32,36 +38,41 @@ export function InstallmentsPage() {
 
   useEffect(() => { void loadReferences(); }, [loadReferences]);
 
+  function selectPlan(planId: number | null) {
+    setSelectedPlanId(planId);
+    if (planId === null && searchParams.has("plano")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("plano");
+      setSearchParams(next, { replace: true });
+    }
+  }
+
   return (
     <div className="page-stack">
       <PageHeader
-        action={<Link className="button button-primary" to="/transactions?new=1#new-transaction"><CalendarPlus aria-hidden="true" size={17} />Novo parcelamento</Link>}
-        description="Acompanhe, edite e consulte todas as parcelas de cada movimentação."
+        action={<Button to={NEW_INSTALLMENT_HREF}><CalendarPlus aria-hidden="true" size={17} />Novo parcelamento</Button>}
+        description="Acompanhe, edite e consulte todas as parcelas de cada compra ou receita parcelada."
         eyebrow="Planejamento financeiro"
         title="Parcelamentos"
       />
-      {error ? <Feedback>{error}</Feedback> : null}
+      {error ? <Feedback onRetry={() => void loadReferences()}>{error}</Feedback> : null}
       {loading ? (
         <Card aria-label="Carregando parcelamentos" className="installment-plans-card">
           <span className="skeleton skeleton-value" />
           <span className="skeleton skeleton-row" />
           <span className="skeleton skeleton-row" />
         </Card>
-      ) : (
+      ) : error ? null : (
         <InstallmentPlans
           accounts={accounts}
           categories={categories}
-          createHref="/transactions?new=1#new-transaction"
+          createHref={NEW_INSTALLMENT_HREF}
           onChanged={loadReferences}
-          onSelectPlan={setSelectedPlanId}
+          onSelectPlan={selectPlan}
           refreshKey={0}
           selectedPlanId={selectedPlanId}
         />
       )}
-      <p className="installments-page-help">
-        <CalendarRange aria-hidden="true" size={16} />
-        <span>Para criar, selecione <strong>Parcelado</strong> no formulário de nova movimentação.</span>
-      </p>
     </div>
   );
 }

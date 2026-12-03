@@ -37,6 +37,8 @@ usuarios = Table(
     Column("tipo_perfil", String(80), nullable=False, server_default="Apenas Financeiro"),
     Column("email_verificado", Boolean, nullable=False, server_default=false()),
     Column("email_verificado_em", DateTime(timezone=True)),
+    # IANA zone that defines the user's civil "today" for balances and futures.
+    Column("fuso_horario", String(64), nullable=False, server_default="America/Sao_Paulo"),
 )
 
 sessoes = Table(
@@ -449,8 +451,16 @@ transferencias = Table(
     Column("descricao", Text),
     Column("data", Date, nullable=False),
     Column("usuario_id", ForeignKey("usuarios.id"), nullable=False),
+    Column("chave_idempotencia", String(64)),
     CheckConstraint("valor > 0", name="ck_transferencias_valor_positivo"),
     CheckConstraint("conta_origem_id <> conta_destino_id", name="ck_transferencias_contas_distintas"),
+    CheckConstraint(
+        "chave_idempotencia IS NULL OR length(chave_idempotencia) BETWEEN 8 AND 64",
+        name="ck_transferencias_chave_idempotencia",
+    ),
+    UniqueConstraint(
+        "usuario_id", "chave_idempotencia", name="uq_transferencias_usuario_idempotencia"
+    ),
 )
 Index("ix_transferencias_usuario_data", transferencias.c.usuario_id, transferencias.c.data)
 

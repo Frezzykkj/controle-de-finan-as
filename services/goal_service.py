@@ -1,6 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
+from services.civil_date import user_today
 from services.budget_service import normalize_money
 from repositories.goal_repo import (
     create_goal, delete_or_archive_goal, find_idempotent_movement, get_goal,
@@ -48,23 +49,23 @@ def create_goal_service(user_id: int, name: str, description: str | None, target
     result = get_goal_service(goal_id, user_id, today=today)
     from services.financial_threshold_alert_service import best_effort_evaluate_goal
 
-    best_effort_evaluate_goal(user_id, goal_id, today or date.today())
+    best_effort_evaluate_goal(user_id, goal_id, today or user_today(user_id))
     return result
 
 
 def list_goals_service(user_id: int, *, include_archived: bool = True, today: date | None = None) -> list[dict]:
-    return [_goal(row) for row in list_goals(user_id, today or date.today(), include_archived)]
+    return [_goal(row) for row in list_goals(user_id, today or user_today(user_id), include_archived)]
 
 
 def get_goal_service(goal_id: int, user_id: int, *, today: date | None = None) -> dict:
-    row = get_goal(goal_id, user_id, today or date.today())
+    row = get_goal(goal_id, user_id, today or user_today(user_id))
     if row is None:
         raise LookupError("Meta não encontrada.")
     return _goal(row)
 
 
 def update_goal_service(goal_id: int, user_id: int, changes: dict, *, today: date | None = None) -> dict:
-    current = get_goal(goal_id, user_id, today or date.today())
+    current = get_goal(goal_id, user_id, today or user_today(user_id))
     if current is None:
         raise LookupError("Meta não encontrada.")
     name = _clean(changes.get("name", current[2]), 120, required=True)
@@ -82,7 +83,7 @@ def update_goal_service(goal_id: int, user_id: int, changes: dict, *, today: dat
     best_effort_evaluate_goal(
         user_id,
         goal_id,
-        today or date.today(),
+        today or user_today(user_id),
         baseline_missing=reactivated,
         baseline_only=reactivated,
     )
@@ -105,7 +106,7 @@ def _movement(row: tuple, today: date) -> dict:
 
 def list_goal_movements_service(goal_id: int, user_id: int, *, today: date | None = None) -> list[dict]:
     get_goal_service(goal_id, user_id, today=today)
-    reference = today or date.today()
+    reference = today or user_today(user_id)
     return [_movement(row, reference) for row in list_movements(goal_id, user_id)]
 
 
@@ -119,7 +120,7 @@ def add_goal_movement_service(user_id: int, goal_id: int, kind: str, amount_valu
         raise ValueError("Informe uma data efetiva válida.") from exc
     description = _clean(description, 300)
     key = idempotency_key.strip() if idempotency_key else None
-    reference = today or date.today()
+    reference = today or user_today(user_id)
     created_movement = None
     with goal_transaction(goal_id, user_id) as conn:
         goal = get_goal_in_connection(conn, goal_id, user_id)

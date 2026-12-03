@@ -183,7 +183,7 @@ export function MovementForm({
               {categoryError ? <small className="field-error">{categoryError}</small> : null}
             </div>
           ) : (
-            <button className="text-button add-category-button" onClick={() => setShowCategoryForm(true)} type="button"><FolderPlus size={15} />Criar categoria</button>
+            <button className="text-button add-category-button" onClick={() => setShowCategoryForm(true)} type="button"><FolderPlus aria-hidden="true" size={15} />Criar categoria</button>
           )}
           <label>
             Conta
@@ -192,7 +192,7 @@ export function MovementForm({
               {accounts.map((account) => <option key={account.id} value={account.id}>{account.nome}</option>)}
             </select>
           </label>
-          {accounts.length === 0 ? <small className="field-hint">Adicione uma conta antes de registrar movimentações.</small> : null}
+          {accounts.length === 0 ? <small className="field-hint">Adicione uma conta antes de registrar transações.</small> : null}
         </>
       )}
 
@@ -202,7 +202,7 @@ export function MovementForm({
       </label>
 
       <Button disabled={saving || !canSubmit} type="submit">
-        {saving ? "Salvando..." : mode === "edit" ? "Salvar alterações" : isTransfer ? "Transferir" : isInstallment ? "Criar parcelamento" : "Adicionar movimentação"}
+        {saving ? "Salvando..." : mode === "edit" ? "Salvar alterações" : isTransfer ? "Transferir" : isInstallment ? "Criar parcelamento" : "Adicionar transação"}
       </Button>
     </form>
   );

@@ -17,7 +17,9 @@ from tests.integration.notification_postgres_gate import _driver_url, require
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_DATABASE = "nivra_p75_gate"
-EXPECTED_HEAD = "a0b1c2d3e4f5"
+from tests.integration._alembic_head import current_head  # noqa: E402
+
+EXPECTED_HEAD = current_head()
 
 
 def test_url_from_env() -> str:

@@ -1,6 +1,8 @@
 import unittest
 from pathlib import Path
 
+from tests.db_support import scratch_db_path
+
 from alembic import command
 from sqlalchemy import create_engine, inspect, text
 
@@ -9,7 +11,7 @@ from database.migrations import get_alembic_config
 
 class FinancialThresholdMigrationTests(unittest.TestCase):
     def setUp(self):
-        self.path = Path(__file__).resolve().parents[1] / "storage" / "test_p77_migration.db"
+        self.path = scratch_db_path("test_p77_migration.db")
         self.path.unlink(missing_ok=True)
         self.engine = create_engine(
             f"sqlite+pysqlite:///{self.path.as_posix()}", future=True
@@ -61,7 +63,7 @@ class FinancialThresholdMigrationTests(unittest.TestCase):
             command.upgrade(config, "head")
             self.assertEqual(
                 connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one(),
-                "f5a6b7c8d9e0",
+                "b7c8d9e0f1a2",
             )
 
 

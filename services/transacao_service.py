@@ -3,6 +3,7 @@ from collections import Counter
 from datetime import date
 from decimal import Decimal
 
+from services.civil_date import user_today
 from database.connection import DatabaseConnection, get_connection
 from repositories.categoria_repo import listar_categorias_sistema
 from repositories.transacao_repo import (
@@ -260,6 +261,15 @@ def _marcar_transferencias_internas(transacoes: list[dict]) -> None:
             entradas_por_id[entrada_id]["neutra"] = True
 
 
+def best_effort_evaluate_spending(usuario_id: int) -> None:
+    # Lazy import: the alert service depends on budget/goal services.
+    from services.financial_threshold_alert_service import (
+        best_effort_evaluate_spending as evaluate,
+    )
+
+    evaluate(usuario_id)
+
+
 def criar_transacao_service(
     valor: float,
     tipo: str,
@@ -284,6 +294,7 @@ def criar_transacao_service(
     if transacao is None:
         raise ValueError("Transacao nao encontrada.")
     detectar_candidatos_conciliacao_service(usuario_id)
+    best_effort_evaluate_spending(usuario_id)
     return _formatar_transacao(transacao)
 
 
@@ -316,6 +327,7 @@ def atualizar_transacao_service(
     if transacao is None:
         raise ValueError("Transacao nao encontrada.")
     detectar_candidatos_conciliacao_service(usuario_id)
+    best_effort_evaluate_spending(usuario_id)
     return _formatar_transacao(transacao)
 
 
@@ -420,7 +432,7 @@ def obter_resumo_financeiro(
     data_inicio: str | None = None,
     data_fim: str | None = None,
 ) -> dict:
-    hoje = date.today().isoformat()
+    hoje = user_today(usuario_id).isoformat()
     data_fim_efetiva = min(data_fim, hoje) if data_fim is not None else hoje
     transacoes = listar_transacoes_formatadas(
         usuario_id, data_inicio, data_fim_efetiva
@@ -441,11 +453,14 @@ def obter_resumo_financeiro(
         ),
         Decimal("0.00"),
     )
-    entradas = float(entradas_decimal)
-    saidas = float(saidas_decimal) + calcular_total_compras_cartao(
-        usuario_id,
-        data_inicio,
-        data_fim_efetiva,
+    saidas_decimal += _money(
+        calcular_total_compras_cartao(
+            usuario_id,
+            data_inicio,
+            data_fim_efetiva,
+        )
     )
-    saldo = entradas - saidas
+    entradas = float(entradas_decimal)
+    saidas = float(saidas_decimal)
+    saldo = float(entradas_decimal - saidas_decimal)
     return {"entradas": entradas, "saidas": saidas, "saldo": saldo}

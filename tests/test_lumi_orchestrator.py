@@ -523,6 +523,20 @@ class LumiProviderFactoryTests(unittest.TestCase):
             self.assertIs(create_lumi_provider(), expected)
         create_groq.assert_called_once()
 
+    @patch("services.openai_lumi_provider.OpenAIProvider.from_environment")
+    @patch("services.groq_lumi_provider.GroqProvider.from_environment")
+    def test_omitted_provider_defaults_to_groq_never_openai(self, create_groq, create_openai):
+        expected = FakeLLMProvider([])
+        create_groq.return_value = expected
+        previous = os.environ.pop("LUMI_PROVIDER", None)
+        try:
+            self.assertIs(create_lumi_provider(), expected)
+        finally:
+            if previous is not None:
+                os.environ["LUMI_PROVIDER"] = previous
+        create_groq.assert_called_once()
+        create_openai.assert_not_called()
+
     def test_invalid_or_unconfigured_provider_is_sanitized(self):
         with patch.dict(os.environ, {"LUMI_PROVIDER": "other"}, clear=False):
             with self.assertRaises(LumiProviderNotConfiguredError):

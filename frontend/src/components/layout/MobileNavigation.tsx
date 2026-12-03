@@ -1,6 +1,6 @@
 import { LogOut, MoreHorizontal, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 
 import { useAuth } from "../../app/providers";
 import { mobileMoreFinanceNavigation, mobileMoreSettingsNavigation, mobileNavigation } from "./navigation";
@@ -17,6 +17,7 @@ export function MobileNavigation() {
   const [moreOpen, setMoreOpen] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
   const moreIsActive = [...mobileMoreFinanceNavigation, ...mobileMoreSettingsNavigation]
     .some((item) => matchesLocation(item.path, location.pathname, location.hash));
 
@@ -32,6 +33,20 @@ export function MobileNavigation() {
       if (event.key === "Escape") {
         setMoreOpen(false);
         requestAnimationFrame(() => moreButtonRef.current?.focus());
+        return;
+      }
+      // Keep keyboard focus inside the open sheet.
+      if (event.key !== "Tab" || !sheetRef.current) return;
+      const focusable = Array.from(sheetRef.current.querySelectorAll<HTMLElement>("a[href], button:not([disabled])"));
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     }
     document.addEventListener("keydown", closeOnEscape);
@@ -47,7 +62,7 @@ export function MobileNavigation() {
       {moreOpen ? (
         <>
           <button aria-label="Fechar menu Mais" className="mobile-more-backdrop" onClick={() => setMoreOpen(false)} type="button" />
-          <section aria-labelledby="mobile-more-title" aria-modal="true" className="mobile-more-sheet" role="dialog">
+          <section aria-labelledby="mobile-more-title" aria-modal="true" className="mobile-more-sheet" ref={sheetRef} role="dialog">
             <header className="mobile-more-header">
               <h2 id="mobile-more-title">Mais</h2>
               <button aria-label="Fechar menu Mais" className="icon-button" onClick={() => setMoreOpen(false)} ref={closeButtonRef} type="button">
@@ -96,6 +111,10 @@ export function MobileNavigation() {
                 <LogOut aria-hidden="true" size={19} />
                 <span>Sair da conta</span>
               </button>
+              <div className="sidebar-legal-links mobile-legal-links">
+                <Link onClick={() => setMoreOpen(false)} to="/privacy">Privacidade</Link>
+                <Link onClick={() => setMoreOpen(false)} to="/terms">Termos</Link>
+              </div>
             </section>
           </section>
         </>

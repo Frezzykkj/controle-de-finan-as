@@ -5,6 +5,7 @@ node_modules/
 dist/
 *.tsbuildinfo
 storage/*.db
+storage/*.db-journal
 storage/*.db-shm
 storage/*.db-wal
 .pytest_cache/

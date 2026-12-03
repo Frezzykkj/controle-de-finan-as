@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from repositories.parcela_repo import (
     adicionar_parcelas,
     buscar_valor_total_vendas,
@@ -14,10 +16,14 @@ from repositories.venda_repo import (
 from services.financeiro_service import registrar_pagamento_parcela_atomic
 
 
+def _money(value: object) -> Decimal:
+    return Decimal(str(value)).quantize(Decimal("0.01"))
+
+
 def criar_venda_service(
     cliente: str,
     tipo: str,
-    valor_total: float,
+    valor_total: float | Decimal,
     comentario: str | None,
     data: str,
     usuario_id: int,
@@ -43,7 +49,7 @@ def listar_clientes_service(usuario_id: int) -> list[str]:
 def adicionar_parcelas_para_venda(
     venda_id: int,
     quantidade: int,
-    valor: float,
+    valor: float | Decimal,
     status: str,
     data: str,
     usuario_id: int,
@@ -56,9 +62,9 @@ def adicionar_parcelas_para_venda(
     if valor <= 0:
         raise ValueError("O valor da parcela deve ser maior que zero.")
 
-    valor_total_venda = float(venda[3])
-    valor_ja_parcelado = somar_valor_parcelas_da_venda(venda_id, usuario_id)
-    valor_novo_total = quantidade * valor
+    valor_total_venda = _money(venda[3])
+    valor_ja_parcelado = _money(somar_valor_parcelas_da_venda(venda_id, usuario_id))
+    valor_novo_total = quantidade * _money(valor)
 
     if valor_ja_parcelado + valor_novo_total > valor_total_venda:
         raise ValueError("A soma das parcelas ultrapassa o valor total da venda.")
@@ -70,15 +76,15 @@ def adicionar_parcelas_para_venda(
         "valor_parcela": float(valor),
         "status": status,
         "data": data,
-        "valor_total_venda": valor_total_venda,
+        "valor_total_venda": float(valor_total_venda),
         "valor_ja_parcelado": float(valor_ja_parcelado),
     }
 
 
 def listar_parcelas_por_cliente_formatadas(cliente: str, usuario_id: int) -> dict:
     parcelas = listar_parcelas_por_cliente(cliente, usuario_id)
-    total_pago = calcular_total_pago(cliente, usuario_id)
-    valor_total = buscar_valor_total_vendas(cliente, usuario_id)
+    total_pago = _money(calcular_total_pago(cliente, usuario_id))
+    valor_total = _money(buscar_valor_total_vendas(cliente, usuario_id))
     return {
         "cliente": cliente,
         "parcelas": [

@@ -96,7 +96,7 @@ export function ReconciliationReview({ onChanged }: ReconciliationReviewProps) {
       </div>
       {error ? <Feedback>{error}</Feedback> : null}
       {message ? <Feedback tone="success">{message}</Feedback> : null}
-      {loading ? <div className="reconciliation-loading"><LoaderCircle className="spin" size={20} />Analisando movimentações...</div> : null}
+      {loading ? <div className="reconciliation-loading"><LoaderCircle aria-hidden="true" className="spin" size={20} />Analisando movimentações...</div> : null}
       {!loading ? <div className="reconciliation-list">{suggestions.map((suggestion) => (
         <article className="reconciliation-card" key={suggestion.transacao_bancaria_id}>
           <div className="reconciliation-bank-row"><span className="transaction-icon expense"><Landmark aria-hidden="true" size={17} /></span><span><strong>{suggestion.descricao}</strong><small>{suggestion.conta} · {suggestion.instituicao_nome} · {formatDate(suggestion.data)}</small></span><strong>{suggestion.direcao === "entrada" ? "+" : "−"} {formatCurrency(suggestion.valor)}</strong></div>

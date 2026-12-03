@@ -11,11 +11,12 @@ PLAN_SELECT = """
            COALESCE(SUM(t.valor), 0) AS valor_persistido,
            MIN(t.data) AS primeira_parcela_data,
            MAX(t.data) AS ultima_parcela_data,
-           COALESCE(SUM(CASE WHEN t.data <= CURRENT_DATE THEN 1 ELSE 0 END), 0)
+           COALESCE(SUM(CASE WHEN t.data <= ref.hoje THEN 1 ELSE 0 END), 0)
                AS parcelas_com_data_atingida,
-           MIN(CASE WHEN t.data > CURRENT_DATE THEN t.data END)
+           MIN(CASE WHEN t.data > ref.hoje THEN t.data END)
                AS proxima_parcela_data
     FROM parcelamentos p
+    CROSS JOIN (SELECT ? AS hoje) ref
     LEFT JOIN transacoes t
       ON t.parcelamento_id = p.id AND t.usuario_id = p.usuario_id
 """
@@ -72,7 +73,7 @@ def criar_parcelamento_atomico(
         conn.close()
 
 
-def buscar_parcelamento(parcelamento_id: int, usuario_id: int) -> tuple | None:
+def buscar_parcelamento(parcelamento_id: int, usuario_id: int, hoje: date) -> tuple | None:
     conn = get_connection()
     try:
         return conn.execute(
@@ -81,13 +82,13 @@ def buscar_parcelamento(parcelamento_id: int, usuario_id: int) -> tuple | None:
             WHERE p.id = ? AND p.usuario_id = ?
             GROUP BY p.id
             """,
-            (parcelamento_id, usuario_id),
+            (hoje, parcelamento_id, usuario_id),
         ).fetchone()
     finally:
         conn.close()
 
 
-def listar_parcelamentos(usuario_id: int) -> list[tuple]:
+def listar_parcelamentos(usuario_id: int, hoje: date) -> list[tuple]:
     conn = get_connection()
     try:
         return conn.execute(
@@ -97,7 +98,7 @@ def listar_parcelamentos(usuario_id: int) -> list[tuple]:
             GROUP BY p.id
             ORDER BY p.data_inicial DESC, p.id DESC
             """,
-            (usuario_id,),
+            (hoje, usuario_id),
         ).fetchall()
     finally:
         conn.close()

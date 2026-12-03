@@ -166,6 +166,10 @@ class FinancialInsights(BaseModel):
     previous_summary: InsightSummary
     comparison: PeriodComparison
     top_expense_categories: list[CategoryInsight]
+    # Sum of every expense category (not only the top 5) and the remainder.
+    expense_total: float = 0.0
+    other_expense_total: float = 0.0
+    other_expense_category_count: int = 0
     top_income_categories: list[CategoryInsight]
     unusual_expenses: list[UnusualExpense]
     recurring_expenses: list[RecurringExpense]

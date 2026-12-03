@@ -36,7 +36,21 @@ from backend.routers.sales import router as sales_router
 from backend.routers.transactions import router as transactions_router
 from database.connection import check_database_connection, database_target_fingerprint
 
+def _is_production_runtime() -> bool:
+    return (
+        os.environ.get("APP_ENV", "").strip().lower() == "production"
+        or os.environ.get("VERCEL_ENV", "").strip().lower() == "production"
+    )
+
+
+# The interactive API explorer is a development aid; production does not
+# publish the full endpoint map.
+_api_docs_enabled = not _is_production_runtime()
+
 app = FastAPI(
+    docs_url="/docs" if _api_docs_enabled else None,
+    redoc_url="/redoc" if _api_docs_enabled else None,
+    openapi_url="/openapi.json" if _api_docs_enabled else None,
     title="Nivra API",
     version="0.1.0",
     description="API da Nivra, plataforma de controle financeiro pessoal.",
@@ -77,12 +91,14 @@ app.include_router(sales_router, prefix="/api")
 
 @app.get("/api/health", include_in_schema=False)
 def health_check() -> dict:
-    return {
+    payload = {
         "message": "API da Nivra online.",
         "database": "online" if check_database_connection() else "indisponivel",
         "database_target_fingerprint": database_target_fingerprint(),
-        "docs": "/docs",
     }
+    if _api_docs_enabled:
+        payload["docs"] = "/docs"
+    return payload
 
 
 frontend_dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"

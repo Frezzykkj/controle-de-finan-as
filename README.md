@@ -148,12 +148,14 @@ Detalhes estão em [Arquitetura](docs/architecture.md).
 | PostgreSQL persistente e migrations | Concluído |
 | Conta principal, cartões e faturas | Disponível em Alpha |
 | Autenticação segura e hardening de conta | Concluído |
-| Parcelamentos e recorrências | Planejado |
-| Orçamentos e metas | Orçamentos mensais por categoria disponíveis; metas planejadas |
-| Open Finance Sandbox | Demonstração guiada para testers disponível |
-| Insights financeiros | Planejado |
+| Parcelamentos | Implementado (parcelas futuras não afetam o saldo atual); integração com faturas de cartão pendente |
+| Orçamentos e metas | Implementados na branch `codex/p7-1-notification-foundation`; ainda não publicados em Production |
+| Open Finance Sandbox | Demonstração guiada para testers disponível (Pluggy sandbox) |
+| Insights financeiros | Implementados (projeção, tendência, recorrências, gastos fora do padrão) |
 | Lumi | Prioridade tecnicamente concluída; homologada em Production para uso interno exclusivo, rollout público não iniciado |
-| Notificações e WhatsApp | Planejado |
+| Notificações | Central, preferências e alertas implementados na branch; jobs agendados ainda sem Cron ativo |
+| Integridade financeira (P10/P11) e auditoria de handover | Concluídas localmente; ver [auditoria de handover](docs/auditoria-handover-2026-11.md) |
+| WhatsApp | Planejado |
 
 Consulte o [roadmap público](docs/roadmap.md) para todos os marcos.
 

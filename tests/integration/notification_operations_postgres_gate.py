@@ -17,7 +17,9 @@ from tests.integration.notification_postgres_gate import _driver_url, require
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_DATABASE = "nivra_p9_notifications_gate"
-EXPECTED_HEAD = "f5a6b7c8d9e0"
+from tests.integration._alembic_head import current_head  # noqa: E402
+
+EXPECTED_HEAD = current_head()
 REFERENCE = date(2026, 10, 8)
 NOW = datetime(2026, 10, 8, 12, tzinfo=timezone.utc)
 

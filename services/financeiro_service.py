@@ -1,5 +1,6 @@
 from datetime import date
 
+from services.civil_date import user_today
 from database.connection import get_connection
 from repositories.parcela_repo import buscar_valor_parcela, marcar_parcela_paga
 from repositories.transacao_repo import adicionar_transacao
@@ -16,7 +17,7 @@ def registrar_pagamento_parcela(parcela_id: int, usuario_id: int) -> bool:
             tipo='entrada',
             categoria_id=None,
             comentario=f'Parcela #{parcela_id} recebida',
-            data=str(date.today()),
+            data=str(user_today(usuario_id)),
             usuario_id=usuario_id,
         )
     return sucesso
@@ -51,7 +52,7 @@ def registrar_pagamento_parcela_atomic(parcela_id: int, usuario_id: int) -> bool
             "entrada",
             None,
             f"Parcela #{parcela_id} recebida",
-            str(date.today()),
+            str(user_today(usuario_id)),
             usuario_id,
         ))
         conn.commit()

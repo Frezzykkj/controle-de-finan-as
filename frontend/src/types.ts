@@ -5,6 +5,7 @@ export interface User {
   tipo_perfil: string;
   email_verificado: boolean;
   email_verificado_em: string | null;
+  fuso_horario?: string;
 }
 
 export type NotificationType =
@@ -404,6 +405,10 @@ export interface FinancialInsights {
     total: number;
     percentage: number;
   }>;
+  /** Sum of all expense categories (top 5 + the rest). */
+  expense_total?: number;
+  other_expense_total?: number;
+  other_expense_category_count?: number;
   top_income_categories: Array<{
     category_id: number | null;
     category: string;

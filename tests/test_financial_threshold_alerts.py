@@ -196,9 +196,19 @@ class FinancialThresholdAlertTests(unittest.TestCase):
 
         def run(_index):
             barrier.wait(timeout=10)
-            return self.evaluate([budget_fact(700, "100")])
+            return financial_threshold_alert_service.evaluate_user(
+                1, reference=REFERENCE, baseline_missing=False
+            )
 
-        with ThreadPoolExecutor(max_workers=workers) as executor:
+        # Patch once around the pool: mock.patch is not thread-safe, and patching
+        # inside each worker could leave the fake installed for later tests.
+        with patch(
+            "services.financial_threshold_alert_service.list_budgets_service",
+            return_value=[budget_fact(700, "100")],
+        ), patch(
+            "services.financial_threshold_alert_service.list_goals_service",
+            return_value=[],
+        ), ThreadPoolExecutor(max_workers=workers) as executor:
             list(executor.map(run, range(workers)))
         self.evaluate([budget_fact(700, "100")], user_id=2)
         self.assertEqual(len(notification_service.list(1)), 1)
@@ -225,6 +235,62 @@ class FinancialThresholdAlertTests(unittest.TestCase):
         finally:
             connection.close()
         self.assertEqual(after, before)
+
+
+class SpendingDrivenBudgetAlertTests(unittest.TestCase):
+    """An expense that pushes a budget past 80%/100% alerts right away."""
+
+    def setUp(self):
+        reset_test_database()
+        connection = get_connection()
+        connection.execute(
+            "INSERT INTO usuarios (id,usuario,email,senha) VALUES (1,'A','spend@example.com','x')"
+        )
+        connection.execute(
+            "INSERT INTO categorias (id,nome,usuario_id) VALUES (50,'Mercado',1)"
+        )
+        connection.commit()
+        connection.close()
+        self.today = date.today()
+
+    def tearDown(self):
+        remove_test_database()
+
+    def _budget_and_spend(self, *amounts: str) -> list[dict]:
+        from services.budget_service import create_budget_service
+        from services.transacao_service import criar_transacao_service
+
+        create_budget_service(1, 50, self.today.strftime("%Y-%m"), "100.00", today=self.today)
+        for amount in amounts:
+            criar_transacao_service(amount, "saida", 50, "Compra", self.today.isoformat(), 1)
+        return notification_service.list(1, limit=100)
+
+    def test_expense_crossing_thresholds_alerts_once_per_milestone(self):
+        with patch.dict(os.environ, {"FINANCIAL_ALERTS_ENABLED": "true"}):
+            items = self._budget_and_spend("50.00", "35.00", "5.00", "20.00", "1.00")
+        source_types = [item["metadados"]["source_type"] for item in items]
+        self.assertEqual(
+            sorted(source_types),
+            ["budget_threshold_100", "budget_threshold_80"],
+        )
+
+    def test_flag_off_keeps_spending_hook_silent(self):
+        with patch.dict(os.environ, {"FINANCIAL_ALERTS_ENABLED": "false"}):
+            items = self._budget_and_spend("95.00")
+        self.assertEqual(items, [])
+
+    def test_alert_failure_never_breaks_the_expense_write(self):
+        with patch.dict(os.environ, {"FINANCIAL_ALERTS_ENABLED": "true"}), patch(
+            "services.financial_threshold_alert_service.FinancialThresholdAlertService.evaluate_user_budgets",
+            side_effect=RuntimeError("boom"),
+        ):
+            self._budget_and_spend("95.00")
+        connection = get_connection()
+        try:
+            count = connection.execute("SELECT COUNT(*) FROM transacoes").fetchone()[0]
+        finally:
+            connection.close()
+        self.assertEqual(count, 1)
 
 
 if __name__ == "__main__":

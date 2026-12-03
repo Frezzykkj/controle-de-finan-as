@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 
 import { Button } from "../components/ui/Button";
 import { Feedback } from "../components/ui/Feedback";
+import { PasswordInput } from "../components/ui/PasswordInput";
 import { api } from "../services/api";
 
 export function ResetPasswordPage() {
@@ -37,14 +38,15 @@ export function ResetPasswordPage() {
   }
 
   return <main className="standalone-auth-page"><section className="standalone-auth-card">
-    <span className="standalone-auth-icon"><KeyRound size={22} /></span>
+    <span className="standalone-auth-icon"><KeyRound aria-hidden="true" size={22} /></span>
     <h1>Crie uma nova senha</h1><p>Use uma senha com pelo menos 12 caracteres. Ao concluir, todas as sessões abertas serão encerradas.</p>
     {error ? <Feedback>{error}</Feedback> : null}{message ? <Feedback tone="success">{message}</Feedback> : null}
     {!message && token ? <form className="form-grid" onSubmit={submit}>
-      <label>Nova senha<input autoComplete="new-password" minLength={12} onChange={(event) => setPassword(event.target.value)} required type="password" value={password} /></label>
-      <label>Confirmar senha<input autoComplete="new-password" minLength={12} onChange={(event) => setConfirmation(event.target.value)} required type="password" value={confirmation} /></label>
+      <label>Nova senha<PasswordInput autoComplete="new-password" minLength={12} onChange={(event) => setPassword(event.target.value)} required value={password} /></label>
+      <label>Confirmar senha<PasswordInput autoComplete="new-password" minLength={12} onChange={(event) => setConfirmation(event.target.value)} required value={confirmation} /></label>
       <Button disabled={loading} type="submit">{loading ? "Alterando..." : "Redefinir senha"}</Button>
     </form> : null}
+    {error && !message && error !== "A confirmação da nova senha não corresponde." ? <Link className="button button-secondary" to="/forgot-password">Pedir um novo link</Link> : null}
     <Link className="auth-back-link" to="/login">Voltar para entrar</Link>
   </section></main>;
 }

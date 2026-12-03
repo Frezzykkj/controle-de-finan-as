@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend.schemas.money import PositiveMoney
+
 
 InvoiceStatus = Literal["aberta", "fechada", "paga", "vencida"]
 
@@ -27,7 +29,7 @@ class InvoiceSummary(BaseModel):
 class CardCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nome: str = Field(min_length=1, max_length=60)
-    limite_total: float = Field(gt=0)
+    limite_total: PositiveMoney
     dia_fechamento: int = Field(ge=1, le=31)
     dia_vencimento: int = Field(ge=1, le=31)
 
@@ -57,7 +59,7 @@ class CardResponse(BaseModel):
 class CardPurchaseCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     cartao_id: int = Field(ge=1)
-    valor: float = Field(gt=0)
+    valor: PositiveMoney
     descricao: str = Field(min_length=1, max_length=255)
     categoria_id: int = Field(ge=1)
     data: str

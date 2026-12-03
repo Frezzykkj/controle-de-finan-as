@@ -68,6 +68,28 @@ class FinancialInsightTests(unittest.TestCase):
         self.assertIn("expenses_increased", {item["code"] for item in result["attention"]})
         self.assertIn("unusual_expense", {item["code"] for item in result["attention"]})
 
+    def test_expense_breakdown_totals_include_categories_beyond_top_five(self):
+        account = criar_conta_service("Conta", "digital", 0, 1)
+        savings = criar_conta_service("Reserva", "poupanca", 0, 1)
+        amounts = [300, 250, 200, 150, 100, 60, 40]  # seven categories
+        for index, amount in enumerate(amounts):
+            category = criar_categoria_service(f"Categoria {index}", 1)
+            criar_transacao_service(amount, "saida", category["id"], f"Gasto {index}", "2024-09-05", 1, account["id"])
+        criar_transacao_service(5000, "entrada", None, "Salário", "2024-09-01", 1, account["id"])
+        # A transfer between own accounts is neutral and must not become a category.
+        from services.transferencia_service import criar_transferencia_service
+        criar_transferencia_service(account["id"], savings["id"], 800, "Reserva", "2024-09-06", 1)
+
+        result = obter_insights_financeiros_service(1, "2024-09-01", "2024-09-30", hoje=date(2024, 9, 20))
+
+        top = result["top_expense_categories"]
+        self.assertEqual([item["total"] for item in top], [300.0, 250.0, 200.0, 150.0, 100.0])
+        self.assertEqual(result["expense_total"], 1100.0)
+        self.assertEqual(result["other_expense_total"], 100.0)
+        self.assertEqual(result["other_expense_category_count"], 2)
+        self.assertAlmostEqual(sum(item["total"] for item in top) + result["other_expense_total"], result["expense_total"])
+        self.assertEqual(result["expense_total"], result["summary"]["expenses"])
+
     def test_empty_period_and_invalid_period(self):
         result = obter_insights_financeiros_service(
             1, "2024-09-01", "2024-09-30", hoje=date(2024, 9, 20)

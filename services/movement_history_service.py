@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
+from services.civil_date import user_today
 from services.transacao_service import listar_transacoes_formatadas
 from services.transferencia_service import listar_transferencias_formatadas
 
@@ -128,7 +129,7 @@ def list_movement_page(
     ]
     filtered.sort(key=lambda item: (_item_date(item), _item_id(item)), reverse=True)
 
-    today = date.today().isoformat()
+    today = user_today(user_id).isoformat()
     income = Decimal("0.00")
     expense = Decimal("0.00")
     for item in filtered:

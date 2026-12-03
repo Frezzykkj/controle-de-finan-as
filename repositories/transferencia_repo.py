@@ -1,4 +1,10 @@
+from decimal import Decimal
+
 from database.connection import get_connection
+
+
+class TransferIdempotencyConflictError(ValueError):
+    pass
 
 
 TRANSFER_SELECT = """
@@ -14,22 +20,70 @@ TRANSFER_SELECT = """
 def criar_transferencia(
     conta_origem_id: int,
     conta_destino_id: int,
-    valor: float,
+    valor: Decimal,
     descricao: str | None,
     data: str,
     usuario_id: int,
+    idempotency_key: str | None = None,
 ) -> int:
     conn = get_connection()
     try:
-        cursor = conn.execute(
-            """
-            INSERT INTO transferencias (
-                conta_origem_id, conta_destino_id, valor, descricao, data, usuario_id
-            ) VALUES (?, ?, ?, ?, ?, ?) RETURNING id
-            """,
-            (conta_origem_id, conta_destino_id, valor, descricao, data, usuario_id),
-        )
-        transferencia_id = int(cursor.fetchone()[0])
+        if idempotency_key is None:
+            cursor = conn.execute(
+                """
+                INSERT INTO transferencias (
+                    conta_origem_id, conta_destino_id, valor, descricao, data, usuario_id
+                ) VALUES (?, ?, ?, ?, ?, ?) RETURNING id
+                """,
+                (conta_origem_id, conta_destino_id, valor, descricao, data, usuario_id),
+            )
+            transferencia_id = int(cursor.fetchone()[0])
+        else:
+            cursor = conn.execute(
+                """
+                INSERT INTO transferencias (
+                    conta_origem_id, conta_destino_id, valor, descricao, data,
+                    usuario_id, chave_idempotencia
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (usuario_id, chave_idempotencia) DO NOTHING
+                RETURNING id
+                """,
+                (
+                    conta_origem_id,
+                    conta_destino_id,
+                    valor,
+                    descricao,
+                    data,
+                    usuario_id,
+                    idempotency_key,
+                ),
+            )
+            inserted = cursor.fetchone()
+            if inserted is not None:
+                transferencia_id = int(inserted[0])
+            else:
+                existing = conn.execute(
+                    """
+                    SELECT id, conta_origem_id, conta_destino_id, valor, descricao, data
+                    FROM transferencias
+                    WHERE usuario_id = ? AND chave_idempotencia = ?
+                    """,
+                    (usuario_id, idempotency_key),
+                ).fetchone()
+                if existing is None:
+                    raise RuntimeError("Nao foi possivel recuperar a transferencia idempotente.")
+                same_payload = (
+                    int(existing[1]) == conta_origem_id
+                    and int(existing[2]) == conta_destino_id
+                    and Decimal(str(existing[3])) == Decimal(str(valor))
+                    and existing[4] == descricao
+                    and str(existing[5]) == data
+                )
+                if not same_payload:
+                    raise TransferIdempotencyConflictError(
+                        "A chave de idempotencia ja foi usada com outros dados."
+                    )
+                transferencia_id = int(existing[0])
         conn.commit()
         return transferencia_id
     except Exception:

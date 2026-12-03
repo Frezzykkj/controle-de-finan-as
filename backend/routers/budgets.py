@@ -1,9 +1,8 @@
-from datetime import date
-
 from fastapi import APIRouter, HTTPException, Query, status
 
 from backend.dependencies.auth import CurrentUser, CurrentUserCsrf
 from backend.schemas.budgets import BudgetCreate, BudgetResponse, BudgetUpdate
+from services.civil_date import user_today
 from services.budget_service import (
     BudgetConflictError,
     create_budget_service,
@@ -17,15 +16,16 @@ from services.budget_service import (
 router = APIRouter(prefix="/budgets", tags=["budgets"])
 
 
-def _current_period() -> str:
-    return date.today().strftime("%Y-%m")
+def _current_period(user_id: int) -> str:
+    return user_today(user_id).strftime("%Y-%m")
 
 
 @router.get("", response_model=list[BudgetResponse])
 def list_budgets(
     current_user: CurrentUser,
-    period: str = Query(default_factory=_current_period),
+    period: str | None = Query(default=None),
 ) -> list[BudgetResponse]:
+    period = period or _current_period(current_user.id)
     try:
         return [BudgetResponse(**item) for item in list_budgets_service(current_user.id, period)]
     except ValueError as exc:

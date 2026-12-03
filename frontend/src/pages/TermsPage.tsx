@@ -1,10 +1,10 @@
-import { Link } from "react-router-dom";
+import { LegalBackLink } from "../components/layout/LegalBackLink";
 
 export function TermsPage() {
   return (
     <main className="legal-page">
       <article className="legal-document">
-        <Link className="auth-back-link" to="/login">← Voltar para a Nivra</Link>
+        <LegalBackLink />
         <span className="section-kicker">Nivra Alpha · vigente em 10/10/2026</span>
         <h1>Termos de Uso</h1>
         <p>Ao usar a Nivra, você concorda em fornecer informações legítimas, proteger suas credenciais e utilizar o serviço apenas para finalidades lícitas.</p>

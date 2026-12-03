@@ -62,8 +62,8 @@ class BudgetDomainTests(unittest.TestCase):
         self.assertEqual(budget["usage_percentage"], Decimal("0.00"))
 
     def test_money_and_period_validation(self):
-        self.assertEqual(normalize_money("10.005"), Decimal("10.01"))
-        for value in ("0", "-1", "NaN", "Infinity", "invalid"):
+        self.assertEqual(normalize_money("10.00"), Decimal("10.00"))
+        for value in ("0", "-1", "10.005", "NaN", "Infinity", "invalid"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 normalize_money(value)
         for value in ("outubro", "2026-1", "2026-13", "2026-10-01"):

@@ -1,3 +1,6 @@
+from decimal import Decimal
+
+from services.civil_date import user_today
 from repositories.conta_repo import (
     alterar_status_conta,
     atualizar_conta,
@@ -53,7 +56,9 @@ def _formatar_conta(conta: tuple) -> dict:
     }
 
 
-def criar_conta_service(nome: str, tipo: str, saldo_inicial: float, usuario_id: int) -> dict:
+def criar_conta_service(
+    nome: str, tipo: str, saldo_inicial: float | Decimal, usuario_id: int
+) -> dict:
     nome_limpo = _validar_dados_conta(nome, tipo)
     conta_id = criar_conta(nome_limpo, tipo, saldo_inicial, usuario_id)
     return {
@@ -74,11 +79,12 @@ def criar_conta_service(nome: str, tipo: str, saldo_inicial: float, usuario_id: 
 
 
 def listar_contas_formatadas(usuario_id: int, incluir_inativas: bool = False) -> list[dict]:
+    hoje = user_today(usuario_id)
     contas = [
         _formatar_conta(conta)
-        for conta in listar_contas_com_saldo(usuario_id, incluir_inativas)
+        for conta in listar_contas_com_saldo(usuario_id, hoje, incluir_inativas)
     ]
-    usos = obter_uso_contas(usuario_id)
+    usos = obter_uso_contas(usuario_id, hoje)
     total_usos = sum(usos.values())
     maior_uso = max(usos.values(), default=0)
     for conta in contas:
@@ -89,7 +95,7 @@ def listar_contas_formatadas(usuario_id: int, incluir_inativas: bool = False) ->
 
 
 def obter_conta(conta_id: int, usuario_id: int, somente_ativa: bool = True) -> tuple | None:
-    return buscar_conta_por_id(conta_id, usuario_id, somente_ativa)
+    return buscar_conta_por_id(conta_id, usuario_id, user_today(usuario_id), somente_ativa)
 
 
 def obter_conta_ativa(conta_id: int, usuario_id: int) -> tuple | None:
@@ -100,7 +106,7 @@ def atualizar_conta_service(
     conta_id: int,
     nome: str,
     tipo: str,
-    saldo_inicial: float,
+    saldo_inicial: float | Decimal,
     usuario_id: int,
 ) -> dict:
     nome_limpo = _validar_dados_conta(nome, tipo)
@@ -117,7 +123,7 @@ def alterar_status_conta_service(conta_id: int, ativo: bool, usuario_id: int) ->
     conta = obter_conta(conta_id, usuario_id, False)
     if conta is None:
         raise ValueError("Conta nao encontrada.")
-    if not ativo and abs(float(conta[6])) >= 0.005:
+    if not ativo and Decimal(str(conta[6])).quantize(Decimal("0.01")) != 0:
         raise ValueError("Transfira ou ajuste o saldo antes de desativar esta conta.")
     alterar_status_conta(conta_id, ativo, usuario_id)
     atualizada = obter_conta(conta_id, usuario_id, False)

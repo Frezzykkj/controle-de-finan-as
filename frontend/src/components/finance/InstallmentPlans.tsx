@@ -153,7 +153,7 @@ export function InstallmentPlans({
         </div>
       ) : plans.length === 0 ? (
         <EmptyState
-          action={<a className="button button-secondary" href={createHref}>Criar parcelamento</a>}
+          action={<Button size="sm" to={createHref} variant="secondary">Criar parcelamento</Button>}
           description="Selecione Parcelado ao registrar uma receita ou despesa."
           icon={CalendarRange}
           title="Nenhum parcelamento"
@@ -199,13 +199,13 @@ export function InstallmentPlans({
                     <span><small>Período</small><strong>{formatDate(detail.primeira_parcela_data)} – {formatDate(detail.ultima_parcela_data)}</strong></span>
                   </div>
                   <Feedback tone="info">“Data atingida” indica apenas a posição no calendário; não confirma pagamento.</Feedback>
-                  <div className="installment-detail-actions"><Button onClick={() => setEditing(true)} type="button" variant="secondary"><Pencil size={16} />Editar grupo</Button><Button disabled={deleting} onClick={() => void handleDelete()} type="button" variant="danger"><Trash2 size={16} />{deleting ? "Excluindo..." : "Excluir grupo"}</Button></div>
+                  <div className="installment-detail-actions"><Button onClick={() => setEditing(true)} type="button" variant="secondary"><Pencil aria-hidden="true" size={16} />Editar grupo</Button><Button disabled={deleting} onClick={() => void handleDelete()} type="button" variant="danger"><Trash2 aria-hidden="true" size={16} />{deleting ? "Excluindo..." : "Excluir grupo"}</Button></div>
                   <div className="installment-detail-list">
                     {detail.parcelas.map((installment) => (
                       <div className="installment-detail-row" key={installment.id}>
                         <span className="installment-number">{installment.numero_parcela}/{installment.quantidade_parcelas}</span>
                         <span><strong>{formatCurrency(installment.valor)}</strong><small>{formatDate(installment.data)} · {installment.categoria} · {installment.conta}</small></span>
-                        <span className={`installment-temporal-status ${installment.status_temporal}`}><Clock3 size={13} />{installment.status_temporal === "futura" ? "Futura" : "Data atingida"}</span>
+                        <span className={`installment-temporal-status ${installment.status_temporal}`}><Clock3 aria-hidden="true" size={13} />{installment.status_temporal === "futura" ? "Futura" : "Data atingida"}</span>
                       </div>
                     ))}
                   </div>

@@ -4,6 +4,112 @@ Todas as alterações importantes da Nivra serão documentadas neste arquivo. O 
 
 ## [Unreleased]
 
+### Refinamento do site e Gastos por categoria (03/12/2026)
+
+- **Gastos por categoria** no Início: barras com valor e participação de cada
+  categoria no mês, linha "Outras N categorias" e total igual a "Gastos"
+  (transferências fora). Cada linha abre Transações já filtradas. A API de
+  insights passa a devolver `expense_total`, `other_expense_total` e
+  `other_expense_category_count`;
+- Início: "Resultado do mês" com sinal e cor, e "Déficit do mês" quando
+  negativo (antes mostrava R$ 0,00 "Economizado"); "Sua atenção" subiu;
+  transações recentes buscadas com limite; aviso da Lumi só quando ela está
+  desligada; saudação sem vírgula solta;
+- confirmações próprias da Nivra no lugar de `window.confirm` (exclusões,
+  desativações, pagamento de fatura com conta, saldo e data, memórias e
+  conversas da Lumi, categorias); erros de formulários aparecem dentro do
+  modal; modais prendem o foco, fecham só o de cima com Esc e devolvem o foco
+  a quem os abriu;
+- toda falha de carregamento tem "Tentar novamente"; nenhuma tela mostra
+  "vazio" enquanto carrega; queda da API ao abrir o app mostra "Não foi
+  possível conectar" com nova tentativa, em vez de mandar para o login;
+- "Transações" em todo o app (menus, botões, ações dos alertas); filtros por
+  URL (`tipo`, `categoria`, `conta`, `periodo=mes`, `de`, `ate`); a etiqueta
+  de parcela abre o parcelamento; "Novo parcelamento" já abre a forma
+  Parcelado; lista de parcelamentos não aparece mais duplicada;
+- Primeiros passos mostram o progresso real (antes, três "concluído" fixos);
+- Cartões não rola mais a página até "Nova compra" ao abrir; cancelar a
+  edição de compra volta para a fatura; barra de limite acessível;
+- Lumi: estados de carregamento, vazio e erro na lista de conversas, erros
+  visíveis ao excluir, faixa horizontal no celular;
+- cadastro e senhas: mostrar/ocultar senha, campos obrigatórios, conferência
+  de senhas iguais, link para pedir novo link de redefinição, reenviar
+  verificação de e-mail;
+- base visual: escala de texto, espaçamento e raios em tokens, cores do tema
+  escuro sem valores fixos, contraste de textos pequenos, ícones decorativos
+  ocultos para leitores de tela, botões só com ícone sempre com nome.
+
+### Recuperação após falha do pendrive (20/11/2026)
+
+- o checkout original em `F:` (pendrive USB FAT32) corrompeu; o projeto foi
+  reconstruído em `C:\projetos\controle_de_financas` a partir do GitHub
+  (`359b8d9`), dos patches P10/P11 registrados nos logs do Codex e dos
+  checkpoints do Claude Code; o resultado bate linha a linha com o resumo do
+  diff registrado antes da falha (80 arquivos, +1350/−276);
+- `services/civil_date.user_timezone` usa o fuso padrão (nunca UTC) quando a
+  leitura do perfil falha, com log de aviso; antes, a Lumi quebrava sem banco;
+- `constraints.txt` fixa as versões Python validadas; o CI instala com
+  `-c constraints.txt` para resultados reproduzíveis.
+
+### Prontidão de release (20/11/2026, segunda passada)
+
+- fuso horário por usuário: `usuarios.fuso_horario` (migration `b7c8d9e0f1a2`,
+  padrão `America/Sao_Paulo`) e `services/civil_date.py` como única fonte do
+  "hoje" financeiro; saldos, parcelas, faturas, orçamentos, metas, histórico,
+  insights e Lumi deixam de usar `CURRENT_DATE`/`date.today()` (UTC). O
+  frontend calcula "hoje" no mesmo fuso do perfil; cadastro envia o fuso do
+  navegador; Configurações → Perfil permite trocar (`PUT /api/auth/timezone`).
+  Reproduzido ao vivo às 21h17 de Brasília: transferência de "amanhã" já
+  entrava no saldo; corrigido;
+- cookies `Secure` também no Preview (HTTPS); `vercel dev` segue sem `Secure`;
+- cadastro com e-mail existente: mantém 409 (compatibilidade), limita 3
+  conflitos por IP/hora e avisa o dono do e-mail (no máximo 1 aviso por dia,
+  sem token);
+- gates PostgreSQL atualizados: head dinâmico, aceitam servidor local
+  descartável e rodam no CI; os 10 gates passaram em PostgreSQL 16 local;
+- dashboard não mostra erro de saldo enquanto carrega; "Novembro de 2026" sem
+  "De" maiúsculo; ações de metas agrupadas;
+- `tzdata` declarado em `requirements.txt`/`pyproject.toml`; runbook de
+  release e recuperação em `docs/release-runbook.md`.
+
+### Auditoria de handover (20/11/2026)
+
+- orçamento: quando `FINANCIAL_ALERTS_ENABLED=true`, despesas manuais, compras
+  de cartão, parcelamentos e ações confirmadas da Lumi reavaliam na hora os
+  marcos de 80%/100% do mês corrente (antes só o job diário, sem agenda ativa,
+  detectava a virada); a falha do alerta nunca desfaz a despesa;
+- autenticação: limite de 25 falhas de login por e-mail em 15 minutos,
+  independente do IP, contra adivinhação de senha com rotação de endereços; o
+  limite vale também para e-mails inexistentes e não revela contas;
+- produção: `/docs`, `/redoc` e `/openapi.json` desligados quando
+  `APP_ENV=production` ou `VERCEL_ENV=production`;
+- Lumi: provider padrão passa a ser Groq; OpenAI só com `LUMI_PROVIDER=openai`;
+- CI: `.github/workflows/ci.yml` (gratuito, repositório público) roda testes,
+  typecheck e build do frontend, a suíte backend completa em modo de numéricos
+  PostgreSQL, `alembic check` e um job com PostgreSQL 16 real (serviço
+  descartável) para o núcleo financeiro, isolamento, autenticação e
+  concorrência; `tests/db_support.py` aceita `NIVRA_TEST_POSTGRES_URL` somente
+  para host local e banco `nivra_ci*`;
+- release: `scripts/release_preflight.py` (somente leitura) informa revisão
+  atual, migrations pendentes e linhas legadas de `limites` que fariam a
+  migration de orçamentos abortar, sem expor valores;
+- isolamento de bancos: com `PRODUCTION_DATABASE_FINGERPRINT` definido, Preview
+  e Development recusam conectar (inclusive para migrations) no banco de
+  Production;
+- idempotência: chave de transferência e de aporte/retirada de meta é reaproveitada
+  na mesma tentativa (antes metas geravam chave nova a cada envio) e funciona
+  fora de contexto seguro (HTTP em IP de rede local);
+- datas: formulários usam a data local do usuário (`todayISO()`) em vez da
+  data UTC, que das 21h à meia-noite de Brasília já era o dia seguinte e
+  tornava despesas da noite "futuras";
+- interface: erros 422 do Pydantic exibidos em português (antes vazava texto em
+  inglês, como no cadastro com e-mail inválido); marca do menu lateral voltou a
+  quebrar nome e slogan em linhas separadas;
+- testes: modo `NIVRA_TEST_POSTGRES_NUMERIC=1` faz o SQLite devolver `Decimal`
+  como o psycopg, revelando misturas `Decimal`/`float` que só quebrariam no
+  Neon; `NIVRA_TEST_DB_PATH` permite suítes paralelas; corrigido teste de
+  concorrência que deixava um mock instalado por aplicar `patch` em threads.
+
 ### Added
 
 - contexto estruturado da Lumi com saldo consolidado atual e saldos por conta,

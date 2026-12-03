@@ -132,3 +132,35 @@ def redefinir_senha_service(
         )
         is not None
     )
+
+
+SIGNUP_EXISTING_NOTICE_WINDOW_SECONDS = 24 * 3600
+
+
+def avisar_cadastro_com_email_existente(email: str) -> bool:
+    """Warn the owner (at most once a day) that their e-mail was used to sign up.
+
+    Never raises and never changes what the caller returns, so the sign-up
+    response stays the same whether or not a notice went out.
+    """
+    from services.email_service import enviar_aviso_cadastro_existente
+    from services.rate_limit_service import RateLimitExceeded, consumir_limite, hash_rate_subject
+
+    normalized = email.strip().lower()
+    usuario = buscar_usuario_por_email(normalized)
+    if usuario is None:
+        return False
+    try:
+        consumir_limite(
+            "signup_existing_notice",
+            hash_rate_subject("signup-notice", normalized),
+            1,
+            SIGNUP_EXISTING_NOTICE_WINDOW_SECONDS,
+        )
+        enviar_aviso_cadastro_existente(str(usuario[2]))
+        return True
+    except RateLimitExceeded:
+        return False
+    except EmailDeliveryError as exc:
+        logger.error("Falha operacional ao enviar aviso de cadastro existente: %s", exc)
+        return False

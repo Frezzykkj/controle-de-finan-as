@@ -212,13 +212,65 @@ class SecureAuthenticationTests(unittest.TestCase):
         self.assertEqual(allowed.headers.get("access-control-allow-origin"), "http://localhost:5173")
         self.assertNotEqual(denied.headers.get("access-control-allow-origin"), "https://malicious.example")
 
-    def test_session_cookie_is_secure_only_in_production(self):
+    def test_session_cookie_is_secure_on_every_https_deployment(self):
         with patch.dict(os.environ, {"APP_ENV": "production"}):
             self.assertTrue(cookie_is_secure())
         with patch.dict(os.environ, {"APP_ENV": "development", "VERCEL_ENV": "production"}):
             self.assertTrue(cookie_is_secure())
         with patch.dict(os.environ, {"APP_ENV": "development", "VERCEL_ENV": "preview"}):
+            self.assertTrue(cookie_is_secure())
+        # `vercel dev` and plain local runs are HTTP on localhost.
+        with patch.dict(os.environ, {"APP_ENV": "development", "VERCEL_ENV": "development"}):
             self.assertFalse(cookie_is_secure())
+        with patch.dict(os.environ, {"APP_ENV": "development"}, clear=True):
+            self.assertFalse(cookie_is_secure())
+
+    def test_preview_sets_secure_session_and_csrf_cookies(self):
+        # Preview is HTTPS-only; a plain-HTTP client would rightly never send
+        # a Secure cookie back.
+        https_client = TestClient(app, base_url="https://testserver")
+        self.addCleanup(https_client.close)
+        with patch.dict(os.environ, {"VERCEL_ENV": "preview"}):
+            csrf_token = issue_csrf(https_client)
+            response = https_client.post(
+                "/api/auth/register",
+                headers={"X-CSRF-Token": csrf_token},
+                json={"usuario": "Preview", "email": "preview@example.com", "senha": "senha-segura-123"},
+            )
+        self.assertEqual(response.status_code, 201, response.text)
+        cookies = [header.lower() for header in response.headers.get_list("set-cookie")]
+        session = next(header for header in cookies if header.startswith("nivra_session="))
+        csrf = next(header for header in cookies if header.startswith("nivra_csrf="))
+        for header in (session, csrf):
+            self.assertIn("secure", header)
+            self.assertIn("samesite=lax", header)
+        self.assertIn("httponly", session)
+        self.assertNotIn("httponly", csrf)
+
+    def test_login_failures_are_capped_per_account_even_when_ips_rotate(self):
+        from backend.routers.auth import LOGIN_ACCOUNT_FAILURE_LIMIT
+
+        self._register("Alvo", "alvo@example.com")
+        self.client.cookies.delete(SESSION_COOKIE)
+        csrf_token = issue_csrf(self.client)
+
+        def attempt(ip: str, email: str, password: str):
+            return self.client.post(
+                "/api/auth/login",
+                headers={"X-CSRF-Token": csrf_token, "X-Forwarded-For": ip},
+                json={"email": email, "senha": password},
+            )
+
+        with patch.dict(os.environ, {"VERCEL": "1"}):
+            for index in range(LOGIN_ACCOUNT_FAILURE_LIMIT):
+                failed = attempt(f"203.0.113.{index}", "alvo@example.com", "senha-errada")
+                self.assertEqual(failed.status_code, 401, failed.text)
+            blocked = attempt("198.51.100.7", "alvo@example.com", "senha-segura-123")
+            other_account = attempt("198.51.100.8", "outra@example.com", "senha-errada")
+
+        self.assertEqual(blocked.status_code, 429, blocked.text)
+        # The account budget is per e-mail: another account is unaffected.
+        self.assertEqual(other_account.status_code, 401, other_account.text)
 
     def _register(self, name: str, email: str):
         csrf_token = issue_csrf(self.client)

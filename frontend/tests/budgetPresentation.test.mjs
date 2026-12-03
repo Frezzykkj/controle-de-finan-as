@@ -43,7 +43,17 @@ test("tela oferece criação, edição e exclusão", () => {
 
 test("erros da API e conflitos são apresentados", () => {
   assert.match(page, /setError\(err instanceof Error \? err\.message/);
-  assert.match(page, /<Feedback>\{error\}<\/Feedback>/);
+  assert.match(page, /<Feedback onDismiss=[\s\S]{0,80}?onRetry=\{loadFailed \? \(\) => void load\(\) : undefined\}>\{error\}<\/Feedback>/);
+  // Form errors stay inside the open modal, where the user is looking.
+  assert.match(page, /<Modal error=\{modalError\}[\s\S]{0,80}?title="Novo orçamento"/);
+  assert.match(page, /<Modal error=\{modalError\}[\s\S]{0,80}?title=\{`Editar/);
+  assert.match(page, /setModalError\(err instanceof Error \? err\.message/);
+});
+
+test("exclusão usa diálogo de confirmação e período segue o fuso do usuário", () => {
+  assert.doesNotMatch(page, /window\.confirm/);
+  assert.match(page, /await confirm\(\{/);
+  assert.match(page, /return todayISO\(\)\.slice\(0, 7\);/);
 });
 
 test("progresso mantém percentual real acessível", () => {

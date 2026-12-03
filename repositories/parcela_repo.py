@@ -3,13 +3,25 @@ from database.connection import get_connection
 def adicionar_parcelas(venda_id: int, quantidade: int, valor: float,
                        status: str, data: str, usuario_id: int):
     conn = get_connection()
-    for _ in range(quantidade):
-        conn.execute("""
-            INSERT INTO parcelas (venda_id, valor, status, data, usuario_id)
-            VALUES (?, ?, ?, ?, ?)
-        """, (venda_id, valor, status, data, usuario_id))
-    conn.commit()
-    conn.close()
+    try:
+        for _ in range(quantidade):
+            row = conn.execute("""
+                INSERT INTO parcelas (venda_id, valor, status, data, usuario_id)
+                VALUES (?, ?, ?, ?, ?) RETURNING id
+            """, (venda_id, valor, status, data, usuario_id)).fetchone()
+            parcela_id = int(row[0])
+            if status == "pago":
+                conn.execute("""
+                    INSERT INTO transacoes (
+                        valor, tipo, categoria_id, comentario, data, usuario_id
+                    ) VALUES (?, 'entrada', NULL, ?, ?, ?)
+                """, (valor, f"Parcela #{parcela_id} recebida", data, usuario_id))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 def listar_parcelas_por_cliente(cliente: str, usuario_id: int) -> list:
     conn = get_connection()

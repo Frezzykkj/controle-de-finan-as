@@ -14,7 +14,9 @@ from sqlalchemy.engine import make_url
 from tests.integration.notification_postgres_gate import _driver_url, require
 
 
-EXPECTED_HEAD = "f9a0b1c2d3e4"
+from tests.integration._alembic_head import current_head  # noqa: E402
+
+EXPECTED_HEAD = current_head()
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATABASE = "nivra_p74_gate"
 
@@ -23,6 +25,9 @@ def _identity(raw: str) -> tuple[str, str]:
     url = make_url(raw)
     host = (url.host or "").casefold().removeprefix("pooler.").replace("-pooler.", ".")
     return host, (url.database or "").casefold()
+
+
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}  # a throwaway server here can never be Production
 
 
 def test_url_from_env() -> str:
@@ -47,7 +52,7 @@ def test_url_from_env() -> str:
     if not url.database or "p74" not in url.database.casefold():
         raise RuntimeError("O database descartavel deve conter p74 no nome.")
     candidate = _identity(raw)
-    if preview:
+    if preview and candidate[0] not in _LOCAL_HOSTS:
         preview_identity = _identity(str(preview))
         if candidate[0] != preview_identity[0] or candidate[1] == preview_identity[1]:
             raise RuntimeError("O gate P7.4 exige outro database no endpoint conhecido de Preview.")

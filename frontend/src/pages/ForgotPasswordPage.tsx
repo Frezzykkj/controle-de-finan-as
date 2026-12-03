@@ -25,7 +25,7 @@ export function ForgotPasswordPage() {
   }
 
   return <main className="standalone-auth-page"><section className="standalone-auth-card">
-    <span className="standalone-auth-icon"><Mail size={22} /></span>
+    <span className="standalone-auth-icon"><Mail aria-hidden="true" size={22} /></span>
     <h1>Recuperar senha</h1>
     <p>Informe o e-mail da sua conta. Se ele estiver cadastrado, enviaremos um link válido por 30 minutos.</p>
     {error ? <Feedback>{error}</Feedback> : null}
@@ -34,6 +34,6 @@ export function ForgotPasswordPage() {
       <label>E-mail<input autoComplete="email" onChange={(event) => setEmail(event.target.value)} required type="email" value={email} /></label>
       <Button disabled={loading} type="submit">{loading ? "Enviando..." : "Enviar instruções"}</Button>
     </form>
-    <Link className="auth-back-link" to="/login"><ArrowLeft size={16} /> Voltar para entrar</Link>
+    <Link className="auth-back-link" to="/login"><ArrowLeft aria-hidden="true" size={16} /> Voltar para entrar</Link>
   </section></main>;
 }

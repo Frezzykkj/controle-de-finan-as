@@ -2,6 +2,8 @@ import sqlite3
 import unittest
 from pathlib import Path
 
+from tests.db_support import scratch_db_path
+
 from scripts.migrate_sqlite_to_postgres import (
     inspect_source,
     resolve_known_orphans,
@@ -11,7 +13,7 @@ from scripts.migrate_sqlite_to_postgres import (
 
 class SqliteMigrationTests(unittest.TestCase):
     def setUp(self):
-        self.source = Path(__file__).resolve().parents[1] / "storage" / "test_legacy_source.db"
+        self.source = scratch_db_path("test_legacy_source.db")
         self.source.unlink(missing_ok=True)
 
     def tearDown(self):

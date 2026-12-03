@@ -1,5 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
+import { Button } from "../ui/Button";
+
 interface Props {
   children: ReactNode;
 }
@@ -29,9 +31,7 @@ export class AppErrorBoundary extends Component<Props, State> {
           <span className="section-kicker">Recuperação segura</span>
           <h1>Não foi possível mostrar esta tela</h1>
           <p>Seus dados não foram alterados. Recarregue a página para tentar novamente.</p>
-          <button className="button button-primary" onClick={() => window.location.assign("/dashboard")} type="button">
-            Recarregar a Nivra
-          </button>
+          <Button onClick={() => window.location.assign("/dashboard")}>Recarregar a Nivra</Button>
         </section>
       </main>
     );

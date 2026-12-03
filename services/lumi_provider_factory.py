@@ -6,7 +6,9 @@ from functools import lru_cache
 from services.lumi_provider import LLMProvider, LumiProviderNotConfiguredError
 
 
-DEFAULT_LUMI_PROVIDER = "openai"
+# Groq is the production provider (zero-budget constraint). OpenAI remains
+# available only when LUMI_PROVIDER=openai is set explicitly.
+DEFAULT_LUMI_PROVIDER = "groq"
 SUPPORTED_LUMI_PROVIDERS = {"openai", "groq"}
 
 

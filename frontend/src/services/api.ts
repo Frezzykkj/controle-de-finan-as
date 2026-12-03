@@ -40,6 +40,7 @@ import type {
   Transfer,
   User,
 } from "../types";
+import { describeValidationDetail } from "./validationMessages.js";
 
 const localApiUrl = `${window.location.protocol}//${window.location.hostname}:8000`;
 const API_URL = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? localApiUrl : "");
@@ -74,15 +75,8 @@ async function apiErrorFromResponse(response: Response, fallback: string): Promi
     const body: { detail?: unknown } = await response.json();
     if (typeof body.detail === "string") {
       detail = body.detail;
-    } else if (Array.isArray(body.detail)) {
-      const messages = body.detail
-        .map((item) => {
-          if (typeof item === "string") return item;
-          if (item && typeof item === "object" && "msg" in item && typeof item.msg === "string") return item.msg;
-          return null;
-        })
-        .filter((message): message is string => Boolean(message));
-      if (messages.length > 0) detail = messages.join(" ");
+    } else {
+      detail = describeValidationDetail(body.detail) ?? detail;
     }
   } catch {
     detail = response.statusText || detail;
@@ -127,8 +121,10 @@ export const api = {
   login: (email: string, senha: string) =>
     request<User>("/auth/login", { method: "POST", body: JSON.stringify({ email, senha }) }),
 
-  register: (payload: { usuario: string; email: string; senha: string; tipo_perfil: string }) =>
+  register: (payload: { usuario: string; email: string; senha: string; tipo_perfil: string; fuso_horario?: string }) =>
     request<RegisterResult>("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
+  updateTimezone: (fusoHorario: string) =>
+    request<User>("/auth/timezone", { method: "PUT", body: JSON.stringify({ fuso_horario: fusoHorario }) }),
 
   verifyEmail: (token: string) =>
     request<{ message: string }>("/auth/email/verify", { method: "POST", body: JSON.stringify({ token }) }),
@@ -318,7 +314,7 @@ export const api = {
     }),
 
   getTransfers: () => request<Transfer[]>("/transfers"),
-  createTransfer: (payload: { conta_origem_id: number; conta_destino_id: number; valor: number; descricao: string; data: string }) =>
+  createTransfer: (payload: { conta_origem_id: number; conta_destino_id: number; valor: number; descricao: string; data: string; idempotency_key: string }) =>
     request<Transfer>("/transfers", { method: "POST", body: JSON.stringify(payload) }),
   updateTransfer: (transferId: number, payload: { conta_origem_id: number; conta_destino_id: number; valor: number; descricao: string; data: string }) =>
     request<Transfer>(`/transfers/${transferId}`, { method: "PUT", body: JSON.stringify(payload) }),

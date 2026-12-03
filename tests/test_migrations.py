@@ -1,6 +1,8 @@
 import unittest
 from pathlib import Path
 
+from tests.db_support import scratch_db_path
+
 from alembic import command
 from sqlalchemy import create_engine, text
 
@@ -9,7 +11,7 @@ from database.migrations import get_alembic_config
 
 class MigrationConnectionTests(unittest.TestCase):
     def setUp(self):
-        self.database = Path(__file__).resolve().parents[1] / "storage" / "test_injected_migration.db"
+        self.database = scratch_db_path("test_injected_migration.db")
         self.database.unlink(missing_ok=True)
 
     def tearDown(self):
@@ -23,7 +25,7 @@ class MigrationConnectionTests(unittest.TestCase):
                 config.attributes["connection"] = connection
                 command.upgrade(config, "head")
                 revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                self.assertEqual(revision, "f5a6b7c8d9e0")
+                self.assertEqual(revision, "b7c8d9e0f1a2")
                 command.check(config)
         finally:
             engine.dispose()

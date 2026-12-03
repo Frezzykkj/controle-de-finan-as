@@ -2,7 +2,6 @@ import { Navigate, RouterProvider, createBrowserRouter } from "react-router-dom"
 import { Suspense, lazy, type ReactNode } from "react";
 
 import { AppLayout } from "../components/layout/AppLayout";
-import { ComingSoonPage } from "../pages/ComingSoonPage";
 import { BudgetsPage } from "../pages/BudgetsPage";
 import { GoalsPage } from "../pages/GoalsPage";
 import { CardsPage } from "../pages/CardsPage";
@@ -19,14 +18,26 @@ import { VerifyEmailPage } from "../pages/VerifyEmailPage";
 import { SecurityPage } from "../pages/settings/SecurityPage";
 import { PrivacyPage } from "../pages/PrivacyPage";
 import { TermsPage } from "../pages/TermsPage";
+import { Feedback } from "../components/ui/Feedback";
 import { useAuth } from "./providers";
 
 const LumiGatePage = lazy(() => import("../pages/LumiGatePage").then((module) => ({ default: module.LumiGatePage })));
 const AccountsPage = lazy(() => import("../pages/AccountsPage").then((module) => ({ default: module.AccountsPage })));
 
+function SessionUnavailable({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="route-loading">
+      <div className="route-unavailable">
+        <Feedback onRetry={onRetry} tone="error">Não foi possível conectar à Nivra agora. Verifique sua conexão e tente novamente.</Feedback>
+      </div>
+    </div>
+  );
+}
+
 function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, retrySession, sessionUnavailable } = useAuth();
   if (isLoading) return <div className="route-loading" role="status">Verificando sua sessão...</div>;
+  if (sessionUnavailable) return <SessionUnavailable onRetry={retrySession} />;
   return isAuthenticated ? children : <Navigate replace to="/login" />;
 }
 

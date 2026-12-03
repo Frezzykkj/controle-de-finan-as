@@ -1,4 +1,4 @@
-import { ArrowLeft, FolderPlus, LockKeyhole, Pencil, Tags, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, FolderPlus, LockKeyhole, Pencil, Tags, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
@@ -7,19 +7,26 @@ import { api } from "../../services/api";
 import { useAuth } from "../../app/providers";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
+import { useConfirm } from "../../components/ui/ConfirmDialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Feedback } from "../../components/ui/Feedback";
+import { IconButton } from "../../components/ui/IconButton";
 import { PageHeader } from "../../components/ui/PageHeader";
+import { useFlash } from "../../components/ui/useFlash";
 import type { Category } from "../../types";
 
 export function CategoriesPage() {
   const { user } = useAuth();
+  const { confirm, confirmDialog } = useConfirm();
+  const success = useFlash();
   const [categories, setCategories] = useState<Category[]>([]);
   const [newCategory, setNewCategory] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingName, setEditingName] = useState("");
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
 
   async function load() {
     if (!user) return;
@@ -27,8 +34,10 @@ export function CategoriesPage() {
       setLoading(true);
       setCategories(await api.getCategories());
       setError("");
+      setLoadFailed(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível carregar suas categorias.");
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -38,78 +47,121 @@ export function CategoriesPage() {
     void load();
   }, [user?.id]);
 
+  function fail(err: unknown, fallback: string) {
+    success.clear();
+    setLoadFailed(false);
+    setError(err instanceof Error ? err.message : fallback);
+  }
+
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!user || !newCategory.trim()) return;
+    const name = newCategory.trim();
+    if (!user || !name || busy) return;
     try {
-      await api.createCategory(newCategory);
+      setBusy(true);
+      await api.createCategory(name);
       setNewCategory("");
+      setError("");
+      success.flash(`Categoria “${name}” criada.`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível criar a categoria.");
+      fail(err, "Não foi possível criar a categoria.");
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function handleSave(categoryId: number) {
-    if (!user) return;
+  async function handleSave(category: Category) {
+    const name = editingName.trim();
+    if (!user || !name || busy) return;
     try {
-      await api.updateCategory(categoryId, editingName);
+      setBusy(true);
+      await api.updateCategory(category.id, name);
       setEditingId(null);
       setEditingName("");
+      setError("");
+      success.flash("Categoria renomeada.");
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível atualizar a categoria.");
+      fail(err, "Não foi possível atualizar a categoria.");
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function handleDelete(categoryId: number) {
+  async function handleDelete(category: Category) {
     if (!user) return;
+    const ok = await confirm({
+      title: "Excluir categoria",
+      message: <>Excluir a categoria <strong>{category.nome}</strong>? Só é possível excluir categorias que não estão em uso por transações ou orçamentos.</>,
+      confirmLabel: "Excluir",
+    });
+    if (!ok) return;
     try {
-      await api.deleteCategory(categoryId);
+      setBusy(true);
+      await api.deleteCategory(category.id);
+      setError("");
+      success.flash(`Categoria “${category.nome}” excluída.`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível remover a categoria.");
+      fail(err, "Não foi possível remover a categoria.");
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
     <div className="page-stack">
-      <Link className="back-link" to="/settings"><ArrowLeft size={17} />Configurações</Link>
+      <Link className="back-link" to="/settings"><ArrowLeft aria-hidden="true" size={17} />Configurações</Link>
       <PageHeader description="Use categorias para entender para onde seu dinheiro está indo." eyebrow="Configurações" title="Categorias" />
-      {error ? <Feedback>{error}</Feedback> : null}
+      {error ? <Feedback onDismiss={loadFailed ? undefined : () => setError("")} onRetry={loadFailed ? () => void load() : undefined}>{error}</Feedback> : null}
+      {success.message ? <Feedback onDismiss={success.clear} tone="success">{success.message}</Feedback> : null}
 
       <div className="settings-detail-grid">
         <Card as="section">
           <div className="card-heading"><span className="section-kicker">Organização</span><h2>Nova categoria</h2></div>
           <form className="form-grid" onSubmit={handleCreate}>
-            <label>Nome<input onChange={(event) => setNewCategory(event.target.value)} placeholder="Ex.: Alimentação" value={newCategory} /></label>
-            <Button disabled={!newCategory.trim()} type="submit"><FolderPlus size={18} />Criar categoria</Button>
+            <label>Nome<input maxLength={120} onChange={(event) => setNewCategory(event.target.value)} placeholder="Ex.: Alimentação" required value={newCategory} /></label>
+            <Button disabled={busy || !newCategory.trim()} type="submit"><FolderPlus aria-hidden="true" size={18} />{busy ? "Salvando..." : "Criar categoria"}</Button>
           </form>
         </Card>
 
         <Card as="section" className="category-list-card">
-          <div className="card-heading card-heading-row"><div><span className="section-kicker">Categorias</span><h2>Suas categorias</h2></div><span className="count-badge">{categories.length}</span></div>
+          <div className="card-heading card-heading-row"><div><span className="section-kicker">Categorias</span><h2>Suas categorias</h2></div><span className="count-badge">{loading ? "…" : categories.length}</span></div>
           {loading ? (
             <div className="category-list">{[1, 2, 3].map((item) => <span className="skeleton skeleton-row" key={item} />)}</div>
-          ) : categories.length === 0 ? (
+          ) : loadFailed ? null : categories.length === 0 ? (
             <EmptyState description="Crie categorias para separar seus gastos e receitas." icon={Tags} title="Nenhuma categoria criada" />
           ) : (
             <div className="category-list">
               {categories.map((category) => (
                 <div className="category-row" key={category.id}>
-                  <span className="category-symbol"><Tags size={17} /></span>
+                  <span className="category-symbol"><Tags aria-hidden="true" size={17} /></span>
                   {editingId === category.id ? (
-                    <input autoFocus onChange={(event) => setEditingName(event.target.value)} value={editingName} />
+                    <input
+                      aria-label={`Novo nome para ${category.nome}`}
+                      autoFocus
+                      maxLength={120}
+                      onChange={(event) => setEditingName(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") { event.preventDefault(); void handleSave(category); }
+                        if (event.key === "Escape") setEditingId(null);
+                      }}
+                      value={editingName}
+                    />
                   ) : <strong>{category.nome}</strong>}
                   <div className="row-actions">
                     {editingId === category.id ? (
-                      <><Button onClick={() => void handleSave(category.id)} type="button" variant="secondary">Salvar</Button><button aria-label="Cancelar edição" className="icon-button" onClick={() => setEditingId(null)} type="button"><X size={17} /></button></>
+                      <>
+                        <IconButton disabled={busy || !editingName.trim()} icon={Check} label={`Salvar ${editingName.trim() || category.nome}`} onClick={() => void handleSave(category)} />
+                        <IconButton icon={X} label="Cancelar edição" onClick={() => setEditingId(null)} />
+                      </>
                     ) : (
-                      <button aria-label={`Editar ${category.nome}`} className="icon-button" onClick={() => { setEditingId(category.id); setEditingName(category.nome); }} type="button"><Pencil size={17} /></button>
+                      <IconButton icon={Pencil} label={`Editar ${category.nome}`} onClick={() => { setEditingId(category.id); setEditingName(category.nome); }} />
                     )}
                     {category.padrao ? (
-                      <span aria-label={`${category.nome} é uma categoria padrão`} className="category-system-lock" title="Categoria padrão"><LockKeyhole size={16} /></span>
-                    ) : <button aria-label={`Excluir ${category.nome}`} className="icon-button icon-button-danger" onClick={() => void handleDelete(category.id)} type="button"><Trash2 size={17} /></button>}
+                      <span aria-label={`${category.nome} é uma categoria padrão`} className="category-system-lock" role="img" title="Categoria padrão"><LockKeyhole aria-hidden="true" size={16} /></span>
+                    ) : <IconButton disabled={busy} icon={Trash2} label={`Excluir ${category.nome}`} onClick={() => void handleDelete(category)} tone="danger" />}
                   </div>
                 </div>
               ))}
@@ -117,6 +169,7 @@ export function CategoriesPage() {
           )}
         </Card>
       </div>
+      {confirmDialog}
     </div>
   );
 }
