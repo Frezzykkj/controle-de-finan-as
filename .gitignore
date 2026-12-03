@@ -14,3 +14,10 @@ storage/*.db-wal
 .env
 .env.*
 !.env.example
+
+# Bank statements and backups carry personal data (including third parties): never commit.
+extrato*.csv
+*.ofx
+*.qfx
+storage/imports/
+backups/

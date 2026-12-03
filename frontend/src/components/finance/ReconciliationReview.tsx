@@ -6,6 +6,7 @@ import type { ReconciliationSuggestion } from "../../types";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
+import { useConfirm } from "../ui/ConfirmDialog";
 import { Feedback } from "../ui/Feedback";
 
 const reasonLabels: Record<string, string> = {
@@ -24,6 +25,7 @@ interface ReconciliationReviewProps {
 }
 
 export function ReconciliationReview({ onChanged }: ReconciliationReviewProps) {
+  const { confirm, confirmDialog } = useConfirm();
   const [suggestions, setSuggestions] = useState<ReconciliationSuggestion[]>([]);
   const [selected, setSelected] = useState<Record<number, number>>({});
   const [loading, setLoading] = useState(true);
@@ -72,7 +74,14 @@ export function ReconciliationReview({ onChanged }: ReconciliationReviewProps) {
   }
 
   async function confirmBatch() {
-    if (!highConfidenceCount || !window.confirm(`Confirmar ${highConfidenceCount} ${highConfidenceCount === 1 ? "correspondência de alta confiança" : "correspondências de alta confiança"}?`)) return;
+    if (!highConfidenceCount) return;
+    const ok = await confirm({
+      title: "Confirmar correspondências",
+      message: <>Juntar <strong>{highConfidenceCount}</strong> {highConfidenceCount === 1 ? "lançamento do banco à transação manual equivalente" : "lançamentos do banco às transações manuais equivalentes"}? Cada par passa a contar uma vez só. Dá para desfazer depois no histórico.</>,
+      confirmLabel: "Confirmar",
+      tone: "primary",
+    });
+    if (!ok) return;
     try {
       setSaving(true);
       setError("");
@@ -110,6 +119,7 @@ export function ReconciliationReview({ onChanged }: ReconciliationReviewProps) {
           <div className="reconciliation-actions"><Button disabled={saving || !selected[suggestion.transacao_bancaria_id]} onClick={() => void decide(suggestion.transacao_bancaria_id, true)} type="button"><Check aria-hidden="true" size={15} />Confirmar</Button><Button disabled={saving || !selected[suggestion.transacao_bancaria_id]} onClick={() => void decide(suggestion.transacao_bancaria_id, false)} type="button" variant="secondary"><X aria-hidden="true" size={15} />Não corresponde</Button></div>
         </article>
       ))}</div> : null}
+      {confirmDialog}
     </Card>
   );
 }

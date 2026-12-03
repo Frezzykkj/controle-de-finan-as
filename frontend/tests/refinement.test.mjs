@@ -83,8 +83,9 @@ test("botões só com ícone sempre têm nome acessível", () => {
 
 test("transações aceitam filtros vindos de outras telas e a badge abre o parcelamento", () => {
   const transactions = read("../src/pages/TransactionsPage.tsx");
-  assert.match(transactions, /params\.get\("categoria"\)/);
-  assert.match(transactions, /params\.get\("periodo"\) === "mes"/);
+  const urlFilters = read("../src/utils/movementFilters.js");
+  assert.match(urlFilters, /params\.get\("categoria"\)/);
+  assert.match(urlFilters, /params\.get\("periodo"\) === "mes"/);
   assert.match(transactions, /searchParams\.get\("forma"\) === "parcelado"/);
   assert.doesNotMatch(transactions, /<InstallmentPlans/, "sem lista de parcelamentos duplicada");
   assert.match(read("../src/components/finance/MovementRow.tsx"), /to=\{`\/installments\?plano=\$\{installment\.parcelamentoId\}`\}/);

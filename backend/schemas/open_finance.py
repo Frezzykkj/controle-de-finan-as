@@ -5,10 +5,17 @@ from uuid import UUID
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 
+class ConnectTokenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # Set to reconnect an existing connection (widget in update mode).
+    conexao_id: int | None = Field(default=None, ge=1)
+
+
 class ConnectTokenResponse(BaseModel):
     connect_token: str
     provider: Literal["pluggy"] = "pluggy"
     environment: Literal["sandbox"] = "sandbox"
+    item_id: str | None = None
 
 
 class OpenFinanceConnectionComplete(BaseModel):
@@ -18,16 +25,18 @@ class OpenFinanceConnectionComplete(BaseModel):
 
 class OpenFinanceConnectionResponse(BaseModel):
     id: int
-    provider: Literal["pluggy"]
+    provider: Literal["pluggy", "arquivo"]
     instituicao_nome: str
     status: str
-    ambiente: Literal["sandbox", "production"]
+    ambiente: Literal["sandbox", "production", "local"]
     criada_em: datetime
     atualizada_em: datetime
     ultima_sincronizacao_em: datetime | None = None
     desconectada_em: datetime | None = None
     ultimo_evento_status: str | None = None
     ultimo_erro: str | None = None
+    status_detalhe: str | None = None
+    pode_reconectar: bool = False
 
 
 class OpenFinanceSyncResponse(BaseModel):
@@ -141,3 +150,35 @@ class PluggyWebhookResponse(BaseModel):
     event_id: str
     status: Literal["processed", "duplicate", "ignored"]
     processed_count: int = 0
+
+
+class OpenFinanceConnectionWithAccounts(OpenFinanceConnectionResponse):
+    contas: list[OpenFinanceExternalAccountResponse] = Field(default_factory=list)
+
+
+class OpenFinanceDisconnectResponse(BaseModel):
+    conexao_id: int
+    dados_apagados: bool
+
+
+class BankTransactionCategoryUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    categoria_id: int | None = Field(default=None, ge=1)
+
+
+class BankTransactionCategoryResponse(BaseModel):
+    transacao_bancaria_id: int
+    categoria_id: int | None
+
+
+class StatementImportResponse(BaseModel):
+    conta_id: int
+    conta: str
+    lancamentos: int
+    novos: int
+    duplicados: int
+    entradas: float
+    saidas: float
+    data_inicial: str
+    data_final: str
+    importado: bool

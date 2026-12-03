@@ -10,6 +10,7 @@ import { Card } from "../ui/Card";
 import { EmptyState } from "../ui/EmptyState";
 import { Feedback } from "../ui/Feedback";
 import { Modal } from "../ui/Modal";
+import { useConfirm } from "../ui/ConfirmDialog";
 
 interface InstallmentPlansProps {
   accounts: Account[];
@@ -45,6 +46,7 @@ export function InstallmentPlans({
   refreshKey,
   selectedPlanId,
 }: InstallmentPlansProps) {
+  const { confirm, confirmDialog } = useConfirm();
   const [plans, setPlans] = useState<InstallmentPlanSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState<InstallmentPlanDetail | null>(null);
@@ -119,9 +121,11 @@ export function InstallmentPlans({
 
   async function handleDelete() {
     if (!detail || deleting) return;
-    const confirmed = window.confirm(
-      `Excluir o parcelamento “${detail.descricao}”? Todas as ${detail.quantidade_parcelas} parcelas relacionadas serão removidas.`,
-    );
+    const confirmed = await confirm({
+      title: "Excluir parcelamento",
+      message: <>Excluir <strong>{detail.descricao}</strong>? As {detail.quantidade_parcelas} parcelas serão removidas e os saldos recalculados.</>,
+      confirmLabel: "Excluir",
+    });
     if (!confirmed) return;
     try {
       setDeleting(true);
@@ -215,6 +219,7 @@ export function InstallmentPlans({
           )}
         </Modal>
       ) : null}
+      {confirmDialog}
     </Card>
   );
 }

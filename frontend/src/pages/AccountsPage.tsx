@@ -14,6 +14,7 @@ import { Modal } from "../components/ui/Modal";
 import { PageHeader } from "../components/ui/PageHeader";
 import { useFlash } from "../components/ui/useFlash";
 import { OpenFinanceConnectCard } from "../components/finance/OpenFinanceConnectCard";
+import { StatementImportCard } from "../components/finance/StatementImportCard";
 import { api } from "../services/api";
 import type { Account, AccountType, Transfer } from "../types";
 import { formatCurrency, formatDate, formatDateTime, todayISO } from "../utils/formatters";
@@ -215,6 +216,7 @@ export function AccountsPage() {
       </Card>
 
       <OpenFinanceConnectCard accounts={accounts} onAccountsChanged={() => load()} />
+      <StatementImportCard accounts={accounts} onImported={() => load()} />
 
       <section className="account-cards" aria-busy={loading} aria-label="Contas financeiras">
         {loading ? [1, 2].map((item) => <span className="surface-card skeleton account-card-skeleton" key={item} />) : null}

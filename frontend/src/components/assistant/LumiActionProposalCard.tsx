@@ -1,6 +1,6 @@
 import { AlertTriangle, CheckCircle2, CircleX, Clock3, PencilLine, ReceiptText } from "lucide-react";
 
-import type { LumiActionProposal } from "../../types";
+import type { LumiActionProposal, StoredLumiProposalStatus } from "../../types";
 import { Link } from "react-router-dom";
 import { Button } from "../ui/Button";
 import { formatCurrency, formatDate } from "../../utils/formatters";
@@ -10,7 +10,18 @@ interface LumiActionProposalCardProps {
   onCancel: (confirmationId: string) => void;
   onConfirm: (confirmationId: string) => void;
   pendingAction: "confirm" | "cancel" | null;
+  /** Set for cards reopened from history: shown read-only with what happened. */
+  storedStatus?: StoredLumiProposalStatus;
 }
+
+const STORED_STATUS_TEXT: Record<StoredLumiProposalStatus, string> = {
+  executed: "Registrada na Nivra.",
+  confirmed: "Confirmada.",
+  cancelled: "Cancelada. Nada foi alterado.",
+  expired: "Expirou sem ser confirmada. Nada foi alterado.",
+  pending: "Aguardava confirmação. Para confirmar, peça de novo à Lumi.",
+  incomplete: "Faltavam dados; nada foi registrado.",
+};
 
 function formattedAmount(value: string | null): string {
   if (!value) return "Não informado";
@@ -21,7 +32,7 @@ function formattedDate(value: unknown): string {
   return typeof value === "string" && value ? formatDate(value) : "Não informada";
 }
 
-export function LumiActionProposalCard({ proposal, onCancel, onConfirm, pendingAction }: LumiActionProposalCardProps) {
+export function LumiActionProposalCard({ proposal, onCancel, onConfirm, pendingAction, storedStatus }: LumiActionProposalCardProps) {
   const isExpense = proposal.action_type === "create_expense";
   const isUpdate = proposal.action_type === "update_transaction";
   const confirmation = proposal.confirmation;
@@ -63,9 +74,9 @@ export function LumiActionProposalCard({ proposal, onCancel, onConfirm, pendingA
         <>
           <p className="lumi-action-disclaimer">{proposal.execution_enabled
             ? "Confira os dados. Ao confirmar, a movimentação será registrada na sua conta."
-            : "A confirmação valida apenas a proposta. Nenhuma movimentação financeira será criada nesta versão."}</p>
+            : "A confirmação valida apenas a proposta; o registro automático ainda não está habilitado."}</p>
           {confirmation.status === "executed" ? <Link to="/transactions">Ver transações</Link> : null}
-          {confirmation.status === "executed" ? <p className="lumi-action-status success"><CheckCircle2 aria-hidden="true" size={15} />Alteração salva no Nivra.</p> : null}
+          {confirmation.status === "executed" ? <p className="lumi-action-status success"><CheckCircle2 aria-hidden="true" size={15} />{isUpdate ? "Alteração salva na Nivra." : `${actionLabel === "despesa" ? "Despesa registrada" : "Receita registrada"} na Nivra.`}</p> : null}
           {confirmation.status === "cancelled" ? <p className="lumi-action-status"><CircleX aria-hidden="true" size={15} />Proposta cancelada. Nada foi alterado.</p> : null}
           {confirmation.status === "pending" ? (
             <div className="lumi-action-proposal-actions">
@@ -80,6 +91,13 @@ export function LumiActionProposalCard({ proposal, onCancel, onConfirm, pendingA
             </div>
           ) : null}
         </>
+      ) : null}
+      {!confirmation && storedStatus ? (
+        <p className={`lumi-action-status${storedStatus === "executed" ? " success" : ""}`}>
+          {storedStatus === "executed" ? <CheckCircle2 aria-hidden="true" size={15} /> : <Clock3 aria-hidden="true" size={15} />}
+          {STORED_STATUS_TEXT[storedStatus]}
+          {storedStatus === "executed" ? <> <Link to="/transactions">Ver transações</Link></> : null}
+        </p>
       ) : null}
     </section>
   );

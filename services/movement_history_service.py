@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import csv
+import io
+import re
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Literal
 
 from services.civil_date import user_today
@@ -13,8 +16,29 @@ MovementTypeFilter = Literal["entrada", "saida", "transferencia"]
 MovementOriginFilter = Literal["manual", "open_finance", "conciliada"]
 
 
+EXPORT_MAX_ROWS = 10000
+
+_AMOUNT_PATTERN = re.compile(r"^(?:r\$)?\s*-?\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?$|^(?:r\$)?\s*-?\d+(?:[.,]\d{1,2})?$")
+
+
 def _money(value: object) -> Decimal:
     return Decimal(str(value)).quantize(Decimal("0.01"))
+
+
+def parse_amount_query(text: str | None) -> Decimal | None:
+    """Reads "50", "50,00", "R$ 1.234,56" or "1234.56" as an amount; anything else is None."""
+    normalized = (text or "").strip().casefold().replace(" ", "")
+    if not normalized or not _AMOUNT_PATTERN.match(normalized):
+        return None
+    digits = normalized.removeprefix("r$")
+    if "," in digits:
+        digits = digits.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+", digits):
+        digits = digits.replace(".", "")
+    try:
+        return abs(Decimal(digits)).quantize(Decimal("0.01"))
+    except InvalidOperation:
+        return None
 
 
 def _transaction_item(transaction: dict) -> dict:
@@ -45,6 +69,8 @@ def _matches(
     origin: MovementOriginFilter | None,
     start_date: date | None,
     end_date: date | None,
+    min_amount: Decimal | None = None,
+    max_amount: Decimal | None = None,
 ) -> bool:
     if item["kind"] == "transaction":
         payload = item["transaction"]
@@ -78,13 +104,17 @@ def _matches(
         category_matches = category_id is None
         origin_matches = origin in {None, "manual"}
 
+    amount = _money(payload["valor"])
     normalized_search = (search or "").strip().casefold()
+    searched_amount = parse_amount_query(search)
     search_matches = not normalized_search or any(
         normalized_search in str(value).casefold() for value in searchable
-    )
+    ) or (searched_amount is not None and amount == searched_amount)
     item_day = date.fromisoformat(_item_date(item))
     return (
         search_matches
+        and (min_amount is None or amount >= min_amount)
+        and (max_amount is None or amount <= max_amount)
         and (movement_type is None or item_type == movement_type)
         and account_matches
         and category_matches
@@ -94,7 +124,7 @@ def _matches(
     )
 
 
-def list_movement_page(
+def filtered_movements(
     user_id: int,
     *,
     search: str | None = None,
@@ -104,11 +134,14 @@ def list_movement_page(
     origin: MovementOriginFilter | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
-    limit: int = 25,
-    offset: int = 0,
-) -> dict:
+    min_amount: Decimal | None = None,
+    max_amount: Decimal | None = None,
+) -> list[dict]:
+    """Every movement matching the filters, newest first. Shared by the page and the export."""
     if start_date is not None and end_date is not None and start_date > end_date:
         raise ValueError("A data inicial não pode ser posterior à data final.")
+    if min_amount is not None and max_amount is not None and min_amount > max_amount:
+        raise ValueError("O valor mínimo não pode ser maior que o valor máximo.")
 
     items = [
         *(_transaction_item(item) for item in listar_transacoes_formatadas(user_id)),
@@ -125,10 +158,15 @@ def list_movement_page(
             origin=origin,
             start_date=start_date,
             end_date=end_date,
+            min_amount=min_amount,
+            max_amount=max_amount,
         )
     ]
     filtered.sort(key=lambda item: (_item_date(item), _item_id(item)), reverse=True)
+    return filtered
 
+
+def _summary(user_id: int, filtered: list[dict]) -> dict:
     today = user_today(user_id).isoformat()
     income = Decimal("0.00")
     expense = Decimal("0.00")
@@ -142,7 +180,21 @@ def list_movement_page(
             income += _money(transaction["valor"])
         elif transaction["tipo"] == "saida":
             expense += _money(transaction["valor"])
+    return {
+        "entradas": float(income),
+        "saidas": float(expense),
+        "saldo": float(income - expense),
+    }
 
+
+def list_movement_page(
+    user_id: int,
+    *,
+    limit: int = 25,
+    offset: int = 0,
+    **filters,
+) -> dict:
+    filtered = filtered_movements(user_id, **filters)
     page_items = filtered[offset:offset + limit]
     total = len(filtered)
     return {
@@ -151,9 +203,59 @@ def list_movement_page(
         "limit": limit,
         "offset": offset,
         "has_more": offset + len(page_items) < total,
-        "summary": {
-            "entradas": float(income),
-            "saidas": float(expense),
-            "saldo": float(income - expense),
-        },
+        "summary": _summary(user_id, filtered),
     }
+
+
+_ORIGIN_LABELS = {"manual": "Manual", "open_finance": "Banco"}
+_TYPE_LABELS = {"entrada": "Receita", "saida": "Despesa", "transferencia": "Transferência"}
+
+
+def _csv_amount(value: object) -> str:
+    return f"{_money(value):.2f}".replace(".", ",")
+
+
+def _csv_text(value: object) -> str:
+    text = "" if value is None else str(value)
+    # Neutralise spreadsheet formulas (CSV injection) in user-provided text.
+    return f"'{text}" if text[:1] in {"=", "+", "-", "@", "\t", "\r"} else text
+
+
+def export_movements_csv(user_id: int, **filters) -> str:
+    """CSV for pt-BR spreadsheets: BOM, ";" separator, decimal comma."""
+    filtered = filtered_movements(user_id, **filters)
+    if len(filtered) > EXPORT_MAX_ROWS:
+        raise ValueError(
+            f"A exportação tem mais de {EXPORT_MAX_ROWS} transações. Use filtros para reduzir o período."
+        )
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
+    writer.writerow(["Data", "Tipo", "Descrição", "Categoria", "Conta", "Conta destino", "Valor", "Origem"])
+    for item in filtered:
+        if item["kind"] == "transaction":
+            payload = item["transaction"]
+            origin = "Conciliada" if payload.get("conciliada_com_banco") else _ORIGIN_LABELS.get(payload.get("origem"), "Manual")
+            signed = _money(payload["valor"]) * (-1 if payload["tipo"] == "saida" else 1)
+            writer.writerow([
+                str(payload["data"]),
+                _TYPE_LABELS.get(payload["tipo"], payload["tipo"]),
+                _csv_text(payload.get("comentario")),
+                _csv_text(payload.get("categoria")),
+                _csv_text(payload.get("conta")),
+                "",
+                _csv_amount(signed),
+                origin,
+            ])
+        else:
+            payload = item["transfer"]
+            writer.writerow([
+                str(payload["data"]),
+                _TYPE_LABELS["transferencia"],
+                _csv_text(payload.get("descricao")),
+                "",
+                _csv_text(payload.get("conta_origem")),
+                _csv_text(payload.get("conta_destino")),
+                _csv_amount(payload["valor"]),
+                "Manual",
+            ])
+    return "\ufeff" + buffer.getvalue()

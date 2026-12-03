@@ -22,3 +22,10 @@ class PeriodicSummaryJobResultResponse(BaseModel):
 class PeriodicSummaryTriggerResponse(BaseModel):
     status: str
     results: list[PeriodicSummaryJobResultResponse]
+
+
+class RecurrenceJobResponse(BaseModel):
+    status: str
+    processed: int
+    generated: int
+    failed: int

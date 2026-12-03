@@ -45,8 +45,12 @@ from services.lumi_action_confirmation_service import (
 )
 from services.lumi_action_proposal_service import (
     criar_proposta_da_mensagem,
+    criar_proposta_estruturada,
     reconhecer_intencao_acao,
 )
+from services.lumi_usage_service import LumiDailyBudgetExceeded, registrar_uso, verificar_orcamento_diario
+from services.civil_date import user_today
+from services.session_service import hash_token
 from services.lumi_orchestrator import (
     LumiOrchestrationError,
     LumiOrchestrator,
@@ -243,33 +247,72 @@ def _consume_action_limit(kind: str, current_user: CurrentUserCsrf) -> None:
     )
 
 
+def _stored_proposal_card(proposal, response: LumiActionProposalResponse) -> dict:
+    """What is kept with the assistant message: the card, never the raw token."""
+    card = response.model_dump(mode="json", exclude={"confirmation", "type", "tools_used"})
+    confirmation = proposal.confirmation
+    if confirmation is not None and confirmation.confirmation_id:
+        card["token_hash"] = hash_token(confirmation.confirmation_id)
+        card["status"] = "pending"
+        card["expires_at"] = confirmation.expires_at.isoformat()
+    else:
+        card["status"] = "incomplete"
+    return card
+
+
+def _structured_proposal_builder(current_user: CurrentUserCsrf):
+    """Lets the model draft a proposal from free text; the server validates every field."""
+    consumed = {"done": False}
+
+    def build(usuario_id: int, arguments: dict) -> tuple[object, dict]:
+        if not consumed["done"]:
+            _consume_action_limit("proposal", current_user)
+            consumed["done"] = True
+        return criar_proposta_estruturada(usuario_id, arguments)
+
+    return build
+
+
 @router.post("/message", response_model=LumiResponse)
 def send_lumi_message(
     payload: LumiMessageRequest,
     current_user: CurrentUserCsrf,
     orchestrator: LumiOrchestrator = Depends(get_lumi_orchestrator),
-) -> LumiMessageResponse:
+) -> LumiMessageResponse | LumiActionProposalResponse:
     _require_lumi_access(current_user)
     started = time.monotonic()
+    today = user_today(current_user.id)
+
+    # Limits come first, so a refused request leaves no unanswered message behind.
+    requests, window = lumi_rate_limit_settings()
+    try:
+        consumir_limite("lumi_message", hash_rate_subject("lumi", str(current_user.id)), requests, window)
+        verificar_orcamento_diario(current_user.id, today)
+    except RateLimitExceeded as exc:
+        raise HTTPException(
+            status_code=429,
+            detail="Limite de mensagens da Lumi atingido. Tente novamente mais tarde.",
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+    except LumiDailyBudgetExceeded as exc:
+        raise HTTPException(
+            status_code=429,
+            detail="Você usou o limite diário da Lumi. Ele volta amanhã.",
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+
     persistent_context: list[dict[str, str]] = []
     persistent_memories: tuple[str, ...] = ()
     if payload.conversation_id:
         conn = None
         try:
             conn = get_connection()
-            conversation_id, persistent_context = load_context(conn, current_user.id, payload.conversation_id)
-            append_message(conn, conversation_id, "user", payload.message)
+            _, persistent_context = load_context(conn, current_user.id, payload.conversation_id)
             persistent_memories = tuple(context_memories(conn, current_user.id))
-            conn.commit()
         except LumiPersistenceError as exc:
             raise HTTPException(status_code=404, detail="Conversa não encontrada.") from exc
         except Exception as exc:
-            log_lumi_event(
-                "persistence",
-                outcome="error",
-                error_code=type(exc).__name__,
-                operation="load_context",
-            )
+            log_lumi_event("persistence", outcome="error", error_code=type(exc).__name__, operation="load_context")
             raise HTTPException(
                 status_code=503,
                 detail="Não foi possível carregar esta conversa agora. Tente novamente.",
@@ -277,102 +320,130 @@ def send_lumi_message(
         finally:
             if conn is not None:
                 conn.close()
-    requests, window = lumi_rate_limit_settings()
-    try:
-        consumir_limite(
-            "lumi_message",
-            hash_rate_subject("lumi", str(current_user.id)),
-            requests,
-            window,
-        )
-        if action_proposals_enabled():
-            if reconhecer_intencao_acao(payload.message) is not None:
-                _consume_action_limit("proposal", current_user)
-                proposal = criar_proposta_da_mensagem(payload.message, current_user.id)
-                if proposal is None:
-                    raise RuntimeError("A intenção de ação não pôde ser preparada.")
-                response = _proposal_response(proposal)
-                log_lumi_event(
-                    "action_proposed",
-                    outcome="success",
-                    duration_ms=round((time.monotonic() - started) * 1000),
-                    action_type=proposal.action_type,
-                    complete=proposal.confirmation is not None,
-                )
-                if payload.conversation_id:
-                    _persist_assistant_message(current_user.id, payload.conversation_id, response.message)
-                return response
-        result = orchestrator.respond(
-            payload.message,
-            usuario_id=current_user.id,
-            safety_identifier=criar_safety_identifier(current_user.token_hash),
-            history=tuple(persistent_context or [item.model_dump() for item in payload.history]),
-            memories=persistent_memories,
-        )
-        response = LumiMessageResponse(
-            message=result.message,
-            tools_used=list(result.tools_used),
-        )
+
+    def remember(answer: str, *, proposal_card: dict | None = None) -> None:
         if payload.conversation_id:
-            _persist_assistant_message(current_user.id, payload.conversation_id, response.message)
+            _persist_turn(current_user.id, payload.conversation_id, payload.message, answer, proposal_card=proposal_card)
+
+    try:
+        proposals_on = action_proposals_enabled()
+        regex_proposal = None
+        if proposals_on and reconhecer_intencao_acao(payload.message) is not None:
+            _consume_action_limit("proposal", current_user)
+            regex_proposal = criar_proposta_da_mensagem(payload.message, current_user.id, today=today)
+            if regex_proposal is not None and regex_proposal.confirmation is not None:
+                # A complete labeled request needs no model call (and costs no tokens).
+                response = _proposal_response(regex_proposal)
+                log_lumi_event(
+                    "action_proposed", outcome="success",
+                    duration_ms=round((time.monotonic() - started) * 1000),
+                    action_type=regex_proposal.action_type, complete=True,
+                )
+                remember(response.message, proposal_card=_stored_proposal_card(regex_proposal, response))
+                return response
+
+        try:
+            result = orchestrator.respond(
+                payload.message,
+                usuario_id=current_user.id,
+                safety_identifier=criar_safety_identifier(current_user.token_hash),
+                history=tuple(persistent_context or [item.model_dump() for item in payload.history]),
+                memories=persistent_memories,
+                today=today,
+                proposal_builder=_structured_proposal_builder(current_user) if proposals_on else None,
+                usage_recorder=lambda usage: registrar_uso(current_user.id, today, usage.input_tokens, usage.output_tokens),
+            )
+        except (LumiProviderNotConfiguredError, LumiProviderAuthenticationError):
+            if regex_proposal is None:
+                raise
+            # Without a model, the labeled-message parser still asks for what is missing.
+            response = _proposal_response(regex_proposal)
+            remember(response.message, proposal_card=_stored_proposal_card(regex_proposal, response))
+            return response
+
+        drafted = getattr(result, "proposal", None)
+        if drafted is not None and drafted.confirmation is not None:
+            response = _proposal_response(drafted)
+            response.tools_used = list(result.tools_used)
+            log_lumi_event(
+                "action_proposed", outcome="success",
+                duration_ms=round((time.monotonic() - started) * 1000),
+                action_type=drafted.action_type, complete=True, source="model",
+            )
+            remember(response.message, proposal_card=_stored_proposal_card(drafted, response))
+            return response
+        if regex_proposal is not None:
+            # The model did not draft a complete proposal: keep the card with what
+            # is missing, worded by the model when it answered.
+            response = _proposal_response(regex_proposal)
+            if result.message.strip():
+                response.message = result.message.strip()
+            remember(response.message, proposal_card=_stored_proposal_card(regex_proposal, response))
+            return response
+
+        response = LumiMessageResponse(message=result.message, tools_used=list(result.tools_used))
+        remember(response.message)
         return response
-    except RateLimitExceeded as exc:
-        raise HTTPException(
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if payload.conversation_id:
+            _persist_failed_turn(current_user.id, payload.conversation_id, payload.message)
+        raise _lumi_http_error(exc, started) from exc
+
+
+def _lumi_http_error(exc: Exception, started: float) -> HTTPException:
+    if isinstance(exc, RateLimitExceeded):
+        return HTTPException(
             status_code=429,
-            detail="Limite de mensagens da Lumi atingido. Tente novamente mais tarde.",
+            detail="Limite de propostas da Lumi atingido. Tente novamente mais tarde.",
             headers={"Retry-After": str(exc.retry_after)},
-        ) from exc
-    except LumiProviderNotConfiguredError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="A Lumi ainda não está configurada neste ambiente.",
-        ) from exc
-    except LumiProviderTimeoutError as exc:
-        raise HTTPException(
-            status_code=504,
-            detail="A Lumi demorou mais que o esperado. Tente novamente.",
-        ) from exc
-    except LumiProviderRateLimitError as exc:
+        )
+    if isinstance(exc, (LumiProviderNotConfiguredError, LumiProviderAuthenticationError)):
+        return HTTPException(status_code=503, detail="A Lumi ainda não está configurada neste ambiente.")
+    if isinstance(exc, LumiProviderTimeoutError):
+        return HTTPException(status_code=504, detail="A Lumi demorou mais que o esperado. Tente novamente.")
+    if isinstance(exc, LumiProviderRateLimitError):
         headers = {"Retry-After": exc.retry_after} if exc.retry_after else None
-        raise HTTPException(
+        return HTTPException(
             status_code=429,
             detail="A Lumi está temporariamente com muitas solicitações. Tente novamente em instantes.",
             headers=headers,
-        ) from exc
-    except LumiProviderAuthenticationError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="A Lumi ainda não está configurada neste ambiente.",
-        ) from exc
-    except (LumiProviderInvalidResponseError, LumiToolLimitError) as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="A Lumi não conseguiu concluir esta resposta com segurança.",
-        ) from exc
-    except (LumiToolExecutionError, LumiProviderError, LumiOrchestrationError) as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="A Lumi está temporariamente indisponível.",
-        ) from exc
-    except Exception as exc:
-        log_lumi_event(
-            "request_failed",
-            outcome="error",
-            duration_ms=round((time.monotonic() - started) * 1000),
-            error_code=type(exc).__name__,
         )
-        raise HTTPException(
-            status_code=503,
-            detail="A Lumi está temporariamente indisponível. Tente novamente.",
-        ) from exc
+    if isinstance(exc, (LumiProviderInvalidResponseError, LumiToolLimitError)):
+        return HTTPException(status_code=502, detail="A Lumi não conseguiu concluir esta resposta com segurança.")
+    if isinstance(exc, (LumiToolExecutionError, LumiProviderError, LumiOrchestrationError)):
+        return HTTPException(status_code=503, detail="A Lumi está temporariamente indisponível.")
+    log_lumi_event(
+        "request_failed", outcome="error",
+        duration_ms=round((time.monotonic() - started) * 1000),
+        error_code=type(exc).__name__,
+    )
+    return HTTPException(status_code=503, detail="A Lumi está temporariamente indisponível. Tente novamente.")
 
 
-def _persist_assistant_message(usuario_id: int, public_id: str, content: str) -> None:
+def _persist_turn(usuario_id: int, public_id: str, question: str, answer: str, *, proposal_card: dict | None = None) -> None:
     conn = get_connection()
     try:
         conversation_id, _ = load_context(conn, usuario_id, public_id)
-        append_message(conn, conversation_id, "assistant", content)
+        append_message(conn, conversation_id, "user", question)
+        append_message(conn, conversation_id, "assistant", answer, proposal=proposal_card)
         conn.commit()
+    except Exception as exc:  # noqa: BLE001 - the answer was produced; losing history must not fail it
+        log_lumi_event("persistence", outcome="error", error_code=type(exc).__name__, operation="persist_turn")
+    finally:
+        conn.close()
+
+
+def _persist_failed_turn(usuario_id: int, public_id: str, question: str) -> None:
+    """Keeps the question visible with a retry, but out of the model's context."""
+    conn = get_connection()
+    try:
+        conversation_id, _ = load_context(conn, usuario_id, public_id)
+        append_message(conn, conversation_id, "user", question, status="failed")
+        conn.commit()
+    except Exception as exc:  # noqa: BLE001
+        log_lumi_event("persistence", outcome="error", error_code=type(exc).__name__, operation="persist_failed_turn")
     finally:
         conn.close()
 

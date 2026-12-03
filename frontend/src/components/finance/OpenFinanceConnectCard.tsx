@@ -9,6 +9,7 @@ import {
   Link2,
   LoaderCircle,
   RefreshCw,
+  RotateCcw,
   Unplug,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -47,9 +48,19 @@ function formatLastSync(value: string | null) {
   return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(date);
 }
 
+/** What the bank is waiting for, in the user's words. */
+const ATTENTION_COPY: Record<string, { label: string; text: string }> = {
+  aguardando_login: { label: "Novo login necessário", text: "O banco pediu um novo login. Use Reconectar para entrar de novo." },
+  aguardando_usuario: { label: "Confirmação pendente", text: "O banco está esperando uma confirmação sua (por exemplo, um código). Use Reconectar." },
+  desatualizada: { label: "Acesso expirado", text: "O acesso a este banco expirou. Use Reconectar para renovar." },
+  atualizando: { label: "Banco atualizando", text: "O banco está preparando dados novos. Tente atualizar de novo em alguns minutos." },
+};
+
 function connectionStatus(connection: OpenFinanceConnection, syncing: boolean) {
   if (connection.desconectada_em) return { label: "Desconectado", tone: "disconnected", icon: Unplug };
   if (syncing) return { label: "Atualizando dados", tone: "updating", icon: LoaderCircle };
+  const attention = connection.status_detalhe ? ATTENTION_COPY[connection.status_detalhe] : undefined;
+  if (attention) return { label: attention.label, tone: connection.status_detalhe === "atualizando" ? "updating" : "attention", icon: connection.status_detalhe === "atualizando" ? LoaderCircle : CircleAlert };
   if (connection.status === "error") return { label: "Atenção necessária", tone: "attention", icon: CircleAlert };
   if (connection.ultimo_evento_status === "erro") return { label: "Erro de atualização", tone: "error", icon: AlertCircle };
   return { label: "Conectado", tone: "connected", icon: CheckCircle2 };
@@ -74,17 +85,19 @@ export function OpenFinanceConnectCard({ accounts, onAccountsChanged }: OpenFina
   const [accountToLink, setAccountToLink] = useState<OpenFinanceExternalAccount | null>(null);
   const [linkChoice, setLinkChoice] = useState<LinkChoice>("existing");
   const [selectedNivraAccountId, setSelectedNivraAccountId] = useState(0);
+  const [updateItemId, setUpdateItemId] = useState<string | null>(null);
+  const [disconnecting, setDisconnecting] = useState<{ connection: OpenFinanceConnection; deleteData: boolean } | null>(null);
+  const [disconnectBusy, setDisconnectBusy] = useState(false);
+  const [disconnectError, setDisconnectError] = useState("");
 
   const loadConnections = useCallback(async () => {
     try {
       setLoadingConnections(true);
-      const loadedConnections = await api.getOpenFinanceConnections();
+      // One request brings each connection with its accounts. Imported statements
+      // (provider "arquivo") are managed in their own card.
+      const loadedConnections = (await api.getOpenFinanceConnections(true)).filter((connection) => connection.provider === "pluggy");
       setConnections(loadedConnections);
-      const accountEntries = await Promise.all(loadedConnections.map(async (connection) => [
-        connection.id,
-        await api.getOpenFinanceExternalAccounts(connection.id),
-      ] as const));
-      setExternalAccounts(Object.fromEntries(accountEntries));
+      setExternalAccounts(Object.fromEntries(loadedConnections.map((connection) => [connection.id, connection.contas ?? []])));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível carregar as conexões bancárias.");
     } finally {
@@ -107,12 +120,13 @@ export function OpenFinanceConnectCard({ accounts, onAccountsChanged }: OpenFina
     };
   }, [connections, externalAccounts]);
 
-  async function openConnect() {
+  async function openConnect(reconnect?: OpenFinanceConnection) {
     try {
       setConnecting(true);
       setError("");
       setMessage("");
-      const response = await api.createOpenFinanceConnectToken();
+      const response = await api.createOpenFinanceConnectToken(reconnect?.id);
+      setUpdateItemId(reconnect ? response.item_id ?? null : null);
       setConnectToken(response.connect_token);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível iniciar a conexão bancária.");
@@ -123,6 +137,15 @@ export function OpenFinanceConnectCard({ accounts, onAccountsChanged }: OpenFina
 
   async function completeConnection(itemId: string) {
     setConnectToken(null);
+    if (updateItemId) {
+      // Reconnected: pull the data again with the renewed access.
+      setUpdateItemId(null);
+      const connection = connections.find((item) => !item.desconectada_em && item.pode_reconectar && (item.status_detalhe || item.status === "error"));
+      setMessage("Conexão renovada. Buscando os dados de novo…");
+      if (connection) await syncConnection(connection);
+      else await loadConnections();
+      return;
+    }
     setConnecting(true);
     setError("");
     setMessage("");
@@ -142,15 +165,33 @@ export function OpenFinanceConnectCard({ accounts, onAccountsChanged }: OpenFina
       setSyncingId(connection.id);
       setError("");
       setMessage("");
-      const result = await api.syncOpenFinanceConnection(connection.id);
+      const result = await api.syncOpenFinanceConnection(connection.id, true);
       const processed = result.transacoes_criadas + result.transacoes_atualizadas;
-      setMessage(`${connection.instituicao_nome}: dados atualizados${processed ? `, com ${processed} movimentações processadas` : ""}.`);
+      setMessage(`${connection.instituicao_nome}: dados atualizados${processed ? `, com ${processed} movimentações processadas` : ""}. Também pedimos dados novos ao banco; eles podem levar alguns minutos.`);
       await Promise.all([loadConnections(), onAccountsChanged()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível atualizar esta conexão. Tente novamente.");
       await loadConnections();
     } finally {
       setSyncingId(null);
+    }
+  }
+
+  async function confirmDisconnect() {
+    if (!disconnecting) return;
+    try {
+      setDisconnectBusy(true);
+      setDisconnectError("");
+      await api.disconnectOpenFinance(disconnecting.connection.id, disconnecting.deleteData);
+      setMessage(disconnecting.deleteData
+        ? `${disconnecting.connection.instituicao_nome} foi desconectado e os dados importados foram apagados.`
+        : `${disconnecting.connection.instituicao_nome} foi desconectado. As conciliações já feitas continuam nas suas transações.`);
+      setDisconnecting(null);
+      await Promise.all([loadConnections(), onAccountsChanged()]);
+    } catch (err) {
+      setDisconnectError(err instanceof Error ? err.message : "Não foi possível desconectar agora.");
+    } finally {
+      setDisconnectBusy(false);
     }
   }
 
@@ -221,10 +262,18 @@ export function OpenFinanceConnectCard({ accounts, onAccountsChanged }: OpenFina
           const status = connectionStatus(connection, syncingId === connection.id);
           const StatusIcon = status.icon;
           const hasError = status.tone === "attention" || status.tone === "error";
+          const attention = connection.status_detalhe ? ATTENTION_COPY[connection.status_detalhe] : undefined;
+          const canReconnect = Boolean(connection.pode_reconectar && hasError);
           return <article className="open-finance-connection" key={connection.id}>
             <div className="open-finance-connection-header"><span className={`open-finance-connection-icon ${status.tone}`}><StatusIcon aria-hidden="true" className={status.tone === "updating" ? "spin" : ""} size={19} /></span><div><h3>{connection.instituicao_nome}</h3><span className={`connection-status ${status.tone}`}>{status.label}</span></div>{!connection.desconectada_em ? <Button disabled={syncingId !== null || connecting} onClick={() => void syncConnection(connection)} type="button" variant="secondary"><RefreshCw aria-hidden="true" className={syncingId === connection.id ? "spin" : ""} size={15} />{syncingId === connection.id ? "Atualizando..." : "Atualizar dados"}</Button> : null}</div>
             <div className="open-finance-connection-meta"><span>Última atualização <strong>{formatLastSync(connection.ultima_sincronizacao_em)}</strong></span><span>{external.length} {external.length === 1 ? "conta" : "contas"} · {totalTransactions} {totalTransactions === 1 ? "movimentação" : "movimentações"}</span></div>
-            {hasError ? <p className="open-finance-error-copy">Não foi possível atualizar esta conexão. Você pode tentar novamente mais tarde.</p> : null}
+            {attention ? <p className="open-finance-error-copy">{attention.text}</p> : hasError ? <p className="open-finance-error-copy">Não foi possível atualizar esta conexão{connection.ultimo_erro ? `: ${connection.ultimo_erro}` : ""}. Tente novamente mais tarde.</p> : null}
+            {!connection.desconectada_em ? (
+              <div className="open-finance-connection-actions">
+                {canReconnect ? <Button disabled={connecting || syncingId !== null} onClick={() => void openConnect(connection)} size="sm"><RotateCcw aria-hidden="true" size={15} />Reconectar</Button> : null}
+                <Button disabled={syncingId !== null} onClick={() => { setDisconnectError(""); setDisconnecting({ connection, deleteData: false }); }} size="sm" variant="secondary"><Unplug aria-hidden="true" size={15} />Desconectar</Button>
+              </div>
+            ) : null}
             {connection.desconectada_em ? <p className="open-finance-error-copy">Esta conexão não recebe novas atualizações. O histórico importado foi preservado.</p> : null}
             {!connection.desconectada_em && external.length === 0 ? <p className="open-finance-empty-accounts">Conexão pronta. Atualize os dados para importar contas e movimentações.</p> : null}
             {external.length > 0 ? <div className="open-finance-external-accounts">{external.map(renderExternalAccount)}</div> : null}
@@ -232,7 +281,20 @@ export function OpenFinanceConnectCard({ accounts, onAccountsChanged }: OpenFina
         })}
       </div> : null}
       {accountToLink ? <Modal onClose={() => setAccountToLink(null)} title="Como deseja usar esta conta?"><div className="open-finance-link-dialog"><p><strong>{accountToLink.nome}</strong> terá o saldo atual informado pelo banco conectado.</p>{accountsAvailableForLink.length > 0 ? <label className="open-finance-link-option"><input checked={linkChoice === "existing"} name="link-choice" onChange={() => setLinkChoice("existing")} type="radio" /><span><strong>Vincular a uma conta existente</strong><small>Use uma conta Nivra que já representa este mesmo dinheiro.</small></span></label> : null}<label className="open-finance-link-option"><input checked={linkChoice === "create"} name="link-choice" onChange={() => setLinkChoice("create")} type="radio" /><span><strong>Criar uma conta na Nivra</strong><small>Uma nova conta será criada e vinculada ao banco.</small></span></label>{linkChoice === "existing" ? <label>Conta Nivra<select aria-label="Conta Nivra existente" onChange={(event) => setSelectedNivraAccountId(Number(event.target.value))} value={selectedNivraAccountId || ""}><option disabled value="">Selecione uma conta</option>{accountsAvailableForLink.map((account) => <option key={account.id} value={account.id}>{account.nome}</option>)}</select></label> : null}<Button disabled={linkingExternalAccountId !== null || (linkChoice === "existing" && !selectedNivraAccountId)} onClick={() => void submitLink()} type="button">{linkingExternalAccountId === accountToLink.id ? <LoaderCircle aria-hidden="true" className="spin" size={17} /> : <ChevronRight aria-hidden="true" size={17} />}{linkChoice === "create" ? "Criar e vincular conta" : "Salvar vínculo"}</Button></div></Modal> : null}
-      {connectToken ? <PluggyConnect allowFullscreen connectToken={connectToken} countries={["BR"]} includeSandbox language="pt" onClose={() => setConnectToken(null)} onError={() => { setError("A conexão de demonstração não foi concluída."); setConnectToken(null); }} onLoadError={() => { setError("Não foi possível carregar o ambiente seguro de conexão."); setConnectToken(null); }} onSuccess={({ item }) => void completeConnection(item.id)} theme={theme} /> : null}
+      {disconnecting ? (
+        <Modal error={disconnectError} onClose={() => setDisconnecting(null)} size="sm" title={`Desconectar ${disconnecting.connection.instituicao_nome}`}>
+          <div className="open-finance-link-dialog">
+            <p>A Nivra deixa de receber dados deste banco e o acesso é revogado. Suas contas e transações manuais não mudam.</p>
+            <label className="open-finance-link-option"><input checked={!disconnecting.deleteData} name="disconnect-choice" onChange={() => setDisconnecting({ ...disconnecting, deleteData: false })} type="radio" /><span><strong>Manter o que já foi conciliado</strong><small>As transações do banco saem do histórico; as conciliações já feitas continuam.</small></span></label>
+            <label className="open-finance-link-option"><input checked={disconnecting.deleteData} name="disconnect-choice" onChange={() => setDisconnecting({ ...disconnecting, deleteData: true })} type="radio" /><span><strong>Apagar os dados importados</strong><small>Remove contas, transações e conciliações vindas deste banco. Não pode ser desfeito.</small></span></label>
+            <div className="confirm-dialog-actions">
+              <Button autoFocus onClick={() => setDisconnecting(null)} variant="secondary">Cancelar</Button>
+              <Button disabled={disconnectBusy} onClick={() => void confirmDisconnect()} variant="danger">{disconnectBusy ? "Desconectando…" : disconnecting.deleteData ? "Desconectar e apagar" : "Desconectar"}</Button>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+      {connectToken ? <PluggyConnect allowFullscreen connectToken={connectToken} countries={["BR"]} includeSandbox language="pt" onClose={() => { setConnectToken(null); setUpdateItemId(null); }} updateItem={updateItemId ?? undefined} onError={() => { setError("A conexão de demonstração não foi concluída."); setConnectToken(null); }} onLoadError={() => { setError("Não foi possível carregar o ambiente seguro de conexão."); setConnectToken(null); }} onSuccess={({ item }) => void completeConnection(item.id)} theme={theme} /> : null}
     </Card>
   );
 }

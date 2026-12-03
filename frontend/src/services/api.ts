@@ -12,6 +12,10 @@ import type {
   FinancialGoal,
   GoalMovement,
   MovementPage,
+  StatementImportResult,
+  Recurrence,
+  RecurrencePayload,
+  MonthlyEvolution,
   InstallmentPlanDetail,
   InstallmentPlanSummary,
   InstallmentPlanUpdate,
@@ -115,6 +119,32 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export interface MovementQuery {
+  search?: string;
+  movementType?: "entrada" | "saida" | "transferencia";
+  accountId?: number;
+  categoryId?: number;
+  origin?: "manual" | "open_finance" | "conciliada";
+  startDate?: string;
+  endDate?: string;
+  minAmount?: string;
+  maxAmount?: string;
+}
+
+function movementQueryParams({ search = "", movementType, accountId, categoryId, origin, startDate = "", endDate = "", minAmount = "", maxAmount = "" }: MovementQuery) {
+  const params = new URLSearchParams();
+  if (search.trim()) params.set("q", search.trim());
+  if (movementType) params.set("movement_type", movementType);
+  if (accountId) params.set("account_id", String(accountId));
+  if (categoryId) params.set("category_id", String(categoryId));
+  if (origin) params.set("origin", origin);
+  if (startDate) params.set("start_date", startDate);
+  if (endDate) params.set("end_date", endDate);
+  if (minAmount) params.set("min_amount", minAmount);
+  if (maxAmount) params.set("max_amount", maxAmount);
+  return params;
+}
+
 export const api = {
   getCurrentUser: () => request<User>("/auth/me"),
 
@@ -208,36 +238,20 @@ export const api = {
     const query = params.size ? `?${params.toString()}` : "";
     return request<Transaction[]>(`/transactions${query}`);
   },
-  getMovementPage: ({
-    search = "",
-    movementType,
-    accountId,
-    categoryId,
-    origin,
-    startDate = "",
-    endDate = "",
-    limit = 25,
-    offset = 0,
-  }: {
-    search?: string;
-    movementType?: "entrada" | "saida" | "transferencia";
-    accountId?: number;
-    categoryId?: number;
-    origin?: "manual" | "open_finance" | "conciliada";
-    startDate?: string;
-    endDate?: string;
-    limit?: number;
-    offset?: number;
-  } = {}) => {
-    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-    if (search.trim()) params.set("q", search.trim());
-    if (movementType) params.set("movement_type", movementType);
-    if (accountId) params.set("account_id", String(accountId));
-    if (categoryId) params.set("category_id", String(categoryId));
-    if (origin) params.set("origin", origin);
-    if (startDate) params.set("start_date", startDate);
-    if (endDate) params.set("end_date", endDate);
+  getMovementPage: ({ limit = 25, offset = 0, ...filters }: MovementQuery & { limit?: number; offset?: number } = {}) => {
+    const params = movementQueryParams(filters);
+    params.set("limit", String(limit));
+    params.set("offset", String(offset));
     return request<MovementPage>(`/transactions/page?${params.toString()}`);
+  },
+  /** Downloads the filtered transactions as CSV (a file, not JSON). */
+  exportMovements: async (filters: MovementQuery = {}) => {
+    const response = await fetch(`${API_URL}/api/transactions/export?${movementQueryParams(filters).toString()}`, { credentials: "include" });
+    if (!response.ok) {
+      if (response.status === 401) window.dispatchEvent(new Event("nivra:unauthorized"));
+      throw await apiErrorFromResponse(response, "Não foi possível exportar as transações.");
+    }
+    return response.blob();
   },
   getTransactionSummary: () => request<TransactionSummary>("/transactions/summary"),
   createTransaction: (payload: { valor: number; tipo: "entrada" | "saida"; categoria_id: number | null; comentario: string; data: string; conta_id: number | null }) =>
@@ -288,19 +302,46 @@ export const api = {
   updateAccountStatus: (accountId: number, ativo: boolean) =>
     request<Account>(`/accounts/${accountId}/status`, { method: "PATCH", body: JSON.stringify({ ativo }) }),
   setPrimaryAccount: (accountId: number) => request<Account>(`/accounts/${accountId}/primary`, { method: "PATCH" }),
-  createOpenFinanceConnectToken: () =>
-    request<{ connect_token: string; provider: "pluggy"; environment: "sandbox" }>("/open-finance/connect-token", { method: "POST" }),
+  createOpenFinanceConnectToken: (connectionId?: number) =>
+    request<{ connect_token: string; provider: "pluggy"; environment: "sandbox"; item_id?: string | null }>("/open-finance/connect-token", {
+      method: "POST",
+      body: JSON.stringify(connectionId ? { conexao_id: connectionId } : {}),
+    }),
   completeOpenFinanceConnection: (itemId: string) =>
     request<OpenFinanceConnection>("/open-finance/connections/complete", {
       method: "POST",
       body: JSON.stringify({ item_id: itemId }),
     }),
-  getOpenFinanceConnections: () =>
-    request<OpenFinanceConnection[]>("/open-finance/connections"),
-  syncOpenFinanceConnection: (connectionId: number) =>
-    request<OpenFinanceSyncResult>(`/open-finance/connections/${connectionId}/sync`, {
+  getOpenFinanceConnections: (includeAccounts = false) =>
+    request<OpenFinanceConnection[]>(`/open-finance/connections${includeAccounts ? "?include=accounts" : ""}`),
+  syncOpenFinanceConnection: (connectionId: number, requestNewData = false) =>
+    request<OpenFinanceSyncResult>(`/open-finance/connections/${connectionId}/sync${requestNewData ? "?solicitar_dados_novos=true" : ""}`, {
       method: "POST",
     }),
+  disconnectOpenFinance: (connectionId: number, deleteData: boolean) =>
+    request<{ conexao_id: number; dados_apagados: boolean }>(`/open-finance/connections/${connectionId}?apagar_dados=${deleteData}`, { method: "DELETE" }),
+  setBankTransactionCategory: (bankTransactionId: number, categoryId: number | null) =>
+    request<{ transacao_bancaria_id: number; categoria_id: number | null }>(`/open-finance/bank-transactions/${bankTransactionId}/category`, {
+      method: "PATCH",
+      body: JSON.stringify({ categoria_id: categoryId }),
+    }),
+  undoBankReconciliation: (bankTransactionId: number) =>
+    request<{ transacao_bancaria_id: number; status: string }>(`/transactions/bank/${bankTransactionId}/reconciliation/undo`, { method: "POST" }),
+  /** The file goes as the raw body (OFX or CSV, up to 2 MB). */
+  importStatement: async (accountId: number, file: File, confirm: boolean) => {
+    const params = new URLSearchParams({ conta_id: String(accountId), nome_arquivo: file.name.slice(0, 120), confirmar: String(confirm) });
+    const response = await fetch(`${API_URL}/api/open-finance/import?${params.toString()}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": await getCsrfToken() },
+      body: file,
+    });
+    if (!response.ok) {
+      if (response.status === 401) window.dispatchEvent(new Event("nivra:unauthorized"));
+      throw await apiErrorFromResponse(response, "Não foi possível importar o extrato.");
+    }
+    return response.json() as Promise<StatementImportResult>;
+  },
   getOpenFinanceExternalAccounts: (connectionId: number) =>
     request<OpenFinanceExternalAccount[]>(`/open-finance/connections/${connectionId}/accounts`),
   linkOpenFinanceExternalAccount: (externalAccountId: number, accountId: number) =>
@@ -339,6 +380,16 @@ export const api = {
 
   getProfit: (dataInicio: string, dataFim: string) =>
     request<ProfitSummary>(`/dashboard/profit?data_inicio=${dataInicio}&data_fim=${dataFim}`),
+  getRecurrences: () => request<Recurrence[]>("/recurrences"),
+  createRecurrence: (payload: RecurrencePayload & { data_inicio: string }) =>
+    request<Recurrence>("/recurrences", { method: "POST", body: JSON.stringify(payload) }),
+  updateRecurrence: (id: number, payload: RecurrencePayload) =>
+    request<Recurrence>(`/recurrences/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
+  setRecurrenceActive: (id: number, ativa: boolean) =>
+    request<Recurrence>(`/recurrences/${id}/status`, { method: "PATCH", body: JSON.stringify({ ativa }) }),
+  deleteRecurrence: (id: number) => request<void>(`/recurrences/${id}`, { method: "DELETE" }),
+  materializeRecurrences: () => request<{ criadas: number }>("/recurrences/materialize", { method: "POST" }),
+  getEvolution: (months: 6 | 12) => request<MonthlyEvolution>(`/insights/evolution?months=${months}`),
   getInsights: (dataInicio: string, dataFim: string) =>
     request<FinancialInsights>(`/insights?data_inicio=${dataInicio}&data_fim=${dataFim}`),
   getLumiCapabilities: () => request<{ public_enabled: boolean }>("/lumi/capabilities"),

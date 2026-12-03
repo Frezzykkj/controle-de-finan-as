@@ -1,4 +1,4 @@
-import { FilterX, Plus, ReceiptText, Search } from "lucide-react";
+import { Bookmark, Download, FilterX, Plus, ReceiptText, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
@@ -7,6 +7,8 @@ import { MovementForm } from "../components/finance/MovementForm";
 import { MovementRow, movementFromTransaction, movementFromTransfer, movementKey, movementTitle } from "../components/finance/MovementRow";
 import type { Movement } from "../components/finance/MovementRow";
 import { ReconciliationReview } from "../components/finance/ReconciliationReview";
+import { RecurrenceSection } from "../components/finance/RecurrenceSection";
+import type { RecurrenceDraft } from "../components/finance/RecurrenceSection";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { useConfirm } from "../components/ui/ConfirmDialog";
@@ -16,14 +18,29 @@ import { Modal } from "../components/ui/Modal";
 import { PageHeader } from "../components/ui/PageHeader";
 import { useFlash } from "../components/ui/useFlash";
 import { api } from "../services/api";
-import type { Account, Category, MovementFormValues, MovementType, Transaction, TransactionSummary, Transfer } from "../types";
-import { formatCurrency, getCurrentMonthRange, todayISO } from "../utils/formatters";
+import type { FormEvent } from "react";
+import type { Account, Category, MovementFormValues, Transaction, TransactionSummary, Transfer } from "../types";
+import { QUICK_RANGES, matchQuickRange, quickRange } from "../utils/dateRanges.js";
+import { formatCurrency, todayISO } from "../utils/formatters";
 import { keyForAttempt } from "../utils/idempotency.js";
+import { EMPTY_FILTERS, filtersFromParams, filtersToParams, hasActiveFilters, normalizeAmount, readSavedFilters, removeSavedFilter, saveFilter } from "../utils/movementFilters.js";
+import type { MovementFilters, OriginFilter, SavedFilter, TypeFilter } from "../utils/movementFilters.js";
 
-type TypeFilter = "todos" | MovementType;
-type OriginFilter = "todas" | "manual" | "open_finance" | "conciliada";
 const PAGE_SIZE = 25;
-const TYPE_FILTERS: TypeFilter[] = ["todos", "entrada", "saida", "transferencia"];
+/** URL keys that are not filters (they open the form) and survive filter changes. */
+const TRANSIENT_PARAMS = ["new", "forma"];
+
+/** "Transformar em recorrente" links: ?recorrente=1&descricao=&valor=&recorrencia_categoria=. Read once. */
+function recurrencePrefill(params: URLSearchParams): Partial<RecurrenceDraft> | null {
+  if (params.get("recorrente") !== "1") return null;
+  const valor = Number(params.get("valor"));
+  return {
+    descricao: (params.get("descricao") ?? "").slice(0, 120),
+    valor: Number.isFinite(valor) && valor > 0 ? valor.toFixed(2).replace(".", ",") : "",
+    categoriaId: Number(params.get("recorrencia_categoria")) || null,
+    tipo: params.get("tipo_recorrencia") === "entrada" ? "entrada" : "saida",
+  };
+}
 
 function initialForm(accounts: Account[], forma: MovementFormValues["forma"] = "avista"): MovementFormValues {
   const defaultAccount = accounts.find((account) => account.principal) ?? accounts[0];
@@ -76,23 +93,11 @@ function toMovements(transactions: Transaction[], transfers: Transfer[]): Moveme
     .sort((a, b) => b.data.localeCompare(a.data) || b.id - a.id);
 }
 
-/** Filters that other pages can link to: ?tipo=, ?categoria=, ?conta=, ?periodo=mes, ?de=, ?ate=. */
-function filtersFromUrl(params: URLSearchParams) {
-  const tipo = params.get("tipo") as TypeFilter | null;
-  const month = params.get("periodo") === "mes" ? getCurrentMonthRange() : null;
-  return {
-    typeFilter: tipo && TYPE_FILTERS.includes(tipo) ? tipo : "todos",
-    categoryFilter: Number(params.get("categoria")) || 0,
-    accountFilter: Number(params.get("conta")) || 0,
-    startDate: params.get("de") ?? month?.start ?? "",
-    endDate: params.get("ate") ?? month?.monthEnd ?? "",
-  };
-}
-
 export function TransactionsPage() {
   const { user } = useAuth();
-  const [searchParams] = useSearchParams();
-  const initialFilters = useMemo(() => filtersFromUrl(searchParams), []); // read once on arrival
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Filters live in the URL (?q, ?tipo, ?conta, ?categoria, ?origem, ?de, ?ate, ?min, ?max; ?periodo=mes on arrival).
+  const initialFilters = useMemo(() => filtersFromParams(searchParams, todayISO()), []);
   const { confirm, confirmDialog } = useConfirm();
   const success = useFlash();
   const formRef = useRef<HTMLElement>(null);
@@ -109,13 +114,14 @@ export function TransactionsPage() {
   const [error, setError] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
   const [modalError, setModalError] = useState("");
-  const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>(initialFilters.typeFilter);
-  const [accountFilter, setAccountFilter] = useState(initialFilters.accountFilter);
-  const [categoryFilter, setCategoryFilter] = useState(initialFilters.categoryFilter);
-  const [originFilter, setOriginFilter] = useState<OriginFilter>("todas");
-  const [startDate, setStartDate] = useState(initialFilters.startDate);
-  const [endDate, setEndDate] = useState(initialFilters.endDate);
+  const [filters, setFilters] = useState<MovementFilters>(initialFilters);
+  const { search, typeFilter, accountFilter, categoryFilter, originFilter, startDate, endDate, minAmount, maxAmount } = filters;
+  const [savedFilters, setSavedFilters] = useState<SavedFilter[]>([]);
+  const [savingFilterName, setSavingFilterName] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [recurrenceRefresh, setRecurrenceRefresh] = useState(0);
+  const [recategorizing, setRecategorizing] = useState<{ movement: Movement; categoryId: number | null } | null>(null);
+  const [prefill, setPrefill] = useState(() => recurrencePrefill(searchParams));
   const [page, setPage] = useState(0);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -123,7 +129,28 @@ export function TransactionsPage() {
   const createAsInstallment = searchParams.get("forma") === "parcelado";
 
   const movements = useMemo(() => toMovements(transactions, transfers), [transactions, transfers]);
-  const hasFilters = Boolean(search || typeFilter !== "todos" || accountFilter || categoryFilter || originFilter !== "todas" || startDate || endDate);
+  const hasFilters = hasActiveFilters(filters);
+  const filterQuery = filtersToParams(filters).toString();
+  const rangeKey = matchQuickRange(startDate, endDate, todayISO());
+
+  function updateFilters(patch: Partial<MovementFilters>) {
+    setFilters((current) => ({ ...current, ...patch }));
+    setPage(0);
+  }
+
+  function movementQuery() {
+    return {
+      search,
+      movementType: typeFilter === "todos" ? undefined : typeFilter,
+      accountId: accountFilter || undefined,
+      categoryId: categoryFilter || undefined,
+      origin: originFilter === "todas" ? undefined : originFilter,
+      startDate,
+      endDate,
+      minAmount: normalizeAmount(minAmount),
+      maxAmount: normalizeAmount(maxAmount),
+    };
+  }
 
   /** Reference data (accounts, categories) is loaded once, not on every keystroke. */
   async function loadReferences() {
@@ -137,13 +164,7 @@ export function TransactionsPage() {
     try {
       setLoading(true);
       const movementPage = await api.getMovementPage({
-        search,
-        movementType: typeFilter === "todos" ? undefined : typeFilter,
-        accountId: accountFilter || undefined,
-        categoryId: categoryFilter || undefined,
-        origin: originFilter === "todas" ? undefined : originFilter,
-        startDate,
-        endDate,
+        ...movementQuery(),
         limit: PAGE_SIZE,
         offset: targetPage * PAGE_SIZE,
       });
@@ -187,9 +208,23 @@ export function TransactionsPage() {
   }, [user?.id]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => { void load(page); }, search ? 250 : 0);
+    const timer = window.setTimeout(() => { void load(page); }, search || minAmount || maxAmount ? 250 : 0);
     return () => window.clearTimeout(timer);
-  }, [user?.id, page, search, typeFilter, accountFilter, categoryFilter, originFilter, startDate, endDate]);
+  }, [user?.id, page, filterQuery]);
+
+  // Keep the address in sync, so a link or the back button reopens the same view.
+  useEffect(() => {
+    const next = filtersToParams(filters);
+    for (const key of TRANSIENT_PARAMS) {
+      const value = searchParams.get(key);
+      if (value) next.set(key, value);
+    }
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+  }, [filterQuery]);
+
+  useEffect(() => {
+    if (user) setSavedFilters(readSavedFilters(window.localStorage, user.id));
+  }, [user?.id]);
 
   useEffect(() => {
     if (searchParams.get("new") === "1") {
@@ -218,6 +253,18 @@ export function TransactionsPage() {
         const payload = { conta_origem_id: values.contaOrigemId, conta_destino_id: values.contaDestinoId, valor: values.valor, descricao: values.descricao, data: values.data };
         await api.createTransfer({ ...payload, idempotency_key: keyForAttempt(transferAttemptRef, payload) });
         transferAttemptRef.current = null;
+      } else if (values.forma === "recorrente") {
+        await api.createRecurrence({
+          tipo: values.tipo,
+          valor: values.valor.toFixed(2),
+          categoria_id: values.categoriaId,
+          conta_id: Number(values.contaId),
+          descricao: values.descricao.trim(),
+          dia_do_mes: Number(values.data.slice(8, 10)),
+          data_inicio: values.data,
+          data_fim: null,
+        });
+        setRecurrenceRefresh((current) => current + 1);
       } else if (values.forma === "parcelado") {
         await api.createInstallmentPlan({
           descricao: values.descricao,
@@ -233,7 +280,7 @@ export function TransactionsPage() {
       }
       setFormVersion((current) => current + 1);
       setError("");
-      success.flash(values.tipo === "transferencia" ? "Transferência registrada sem alterar receitas e despesas." : values.forma === "parcelado" ? "Parcelamento criado com todas as parcelas." : "Transação adicionada com sucesso.");
+      success.flash(values.tipo === "transferencia" ? "Transferência registrada sem alterar receitas e despesas." : values.forma === "parcelado" ? "Parcelamento criado com todas as parcelas." : values.forma === "recorrente" ? "Recorrência criada. As próximas vezes já aparecem no histórico." : "Transação adicionada com sucesso.");
       await load();
     } catch (err) {
       setLoadFailed(false);
@@ -288,15 +335,85 @@ export function TransactionsPage() {
     }
   }
 
+  async function saveBankCategory() {
+    if (!recategorizing) return;
+    try {
+      setSaving(true);
+      setModalError("");
+      await api.setBankTransactionCategory(recategorizing.movement.id, recategorizing.categoryId);
+      setRecategorizing(null);
+      success.flash("Categoria atualizada. Relatórios e orçamentos já consideram a mudança.");
+      await load();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : "Não foi possível mudar a categoria.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function undoReconciliation(movement: Movement) {
+    if (movement.kind !== "transaction" || movement.transacaoBancariaId === null) return;
+    const ok = await confirm({
+      title: "Desfazer conciliação",
+      message: <>Separar <strong>{movementTitle(movement)}</strong> do lançamento do banco? Os dois passam a aparecer e contar separadamente.</>,
+      confirmLabel: "Desfazer",
+    });
+    if (!ok) return;
+    try {
+      await api.undoBankReconciliation(movement.transacaoBancariaId);
+      success.flash("Conciliação desfeita. Os dois lançamentos aparecem separados.");
+      await load();
+    } catch (err) {
+      setLoadFailed(false);
+      setError(err instanceof Error ? err.message : "Não foi possível desfazer a conciliação.");
+    }
+  }
+
   function clearFilters() {
-    setSearch("");
-    setTypeFilter("todos");
-    setAccountFilter(0);
-    setCategoryFilter(0);
-    setOriginFilter("todas");
-    setStartDate("");
-    setEndDate("");
+    setFilters(EMPTY_FILTERS);
     setPage(0);
+  }
+
+  function applyRange(key: string) {
+    if (key === "") {
+      updateFilters({ startDate: "", endDate: "" });
+      return;
+    }
+    const range = quickRange(key, todayISO());
+    if (range) updateFilters({ startDate: range.start, endDate: range.end });
+  }
+
+  function applySavedFilter(saved: SavedFilter) {
+    setFilters(filtersFromParams(new URLSearchParams(saved.query), todayISO()));
+    setPage(0);
+  }
+
+  function storeFilter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user || !savingFilterName?.trim()) return;
+    setSavedFilters(saveFilter(window.localStorage, user.id, savingFilterName, filterQuery));
+    setSavingFilterName(null);
+    success.flash("Filtro salvo neste navegador.");
+  }
+
+  async function exportCsv() {
+    try {
+      setExporting(true);
+      const blob = await api.exportMovements(movementQuery());
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `nivra-transacoes-${todayISO()}.csv`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setLoadFailed(false);
+      setError(err instanceof Error ? err.message : "Não foi possível exportar as transações.");
+    } finally {
+      setExporting(false);
+    }
   }
 
   const firstLoad = loading && !loaded;
@@ -339,17 +456,53 @@ export function TransactionsPage() {
         </section>
 
         <Card as="section" className="transactions-history">
-          <div className="card-heading card-heading-row"><div><span className="section-kicker">Histórico unificado</span><h2>Suas transações</h2></div><span className="count-badge">{firstLoad ? "…" : total}</span></div>
-          <div className="transaction-filters transaction-filters-full">
-            <label className="search-field"><Search aria-hidden="true" size={17} /><input aria-label="Buscar transações" onChange={(event) => { setSearch(event.target.value); setPage(0); }} placeholder="Buscar descrição, categoria ou conta" value={search} /></label>
-            <select aria-label="Filtrar por tipo" onChange={(event) => { setTypeFilter(event.target.value as TypeFilter); setPage(0); }} value={typeFilter}><option value="todos">Todos os tipos</option><option value="saida">Despesas</option><option value="entrada">Receitas</option><option value="transferencia">Transferências</option></select>
-            <select aria-label="Filtrar por conta" onChange={(event) => { setAccountFilter(Number(event.target.value)); setPage(0); }} value={accountFilter}><option value={0}>Todas as contas</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.nome}</option>)}</select>
-            <select aria-label="Filtrar por categoria" onChange={(event) => { setCategoryFilter(Number(event.target.value)); setPage(0); }} value={categoryFilter}><option value={0}>Todas as categorias</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.nome}</option>)}</select>
-            <select aria-label="Filtrar por origem" onChange={(event) => { setOriginFilter(event.target.value as OriginFilter); setPage(0); }} value={originFilter}><option value="todas">Todas as origens</option><option value="manual">Manual</option><option value="open_finance">Banco</option><option value="conciliada">Manual + Banco</option></select>
-            <label className="filter-date"><span>De</span><input aria-label="Data inicial" onChange={(event) => { setStartDate(event.target.value); setPage(0); }} type="date" value={startDate} /></label>
-            <label className="filter-date"><span>Até</span><input aria-label="Data final" min={startDate || undefined} onChange={(event) => { setEndDate(event.target.value); setPage(0); }} type="date" value={endDate} /></label>
+          <div className="card-heading card-heading-row">
+            <div><span className="section-kicker">Histórico unificado</span><h2>Suas transações</h2></div>
+            <div className="history-heading-actions">
+              <span className="count-badge">{firstLoad ? "…" : total}</span>
+              <Button disabled={exporting || total === 0} onClick={() => void exportCsv()} size="sm" variant="secondary"><Download aria-hidden="true" size={16} />{exporting ? "Exportando…" : "Exportar CSV"}</Button>
+            </div>
           </div>
-          {hasFilters ? <button className="text-button clear-filters" onClick={clearFilters} type="button"><FilterX aria-hidden="true" size={15} />Limpar filtros</button> : null}
+          {savedFilters.length > 0 ? (
+            <div aria-label="Filtros salvos" className="saved-filters" role="group">
+              {savedFilters.map((saved) => (
+                <span className={`saved-filter${saved.query === filterQuery ? " is-active" : ""}`} key={saved.name}>
+                  <button aria-pressed={saved.query === filterQuery} onClick={() => applySavedFilter(saved)} type="button"><Bookmark aria-hidden="true" size={14} />{saved.name}</button>
+                  <button aria-label={`Remover filtro ${saved.name}`} onClick={() => user && setSavedFilters(removeSavedFilter(window.localStorage, user.id, saved.name))} type="button"><X aria-hidden="true" size={13} /></button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <div className="transaction-filters transaction-filters-full">
+            <label className="search-field"><Search aria-hidden="true" size={17} /><input aria-label="Buscar transações" maxLength={120} onChange={(event) => updateFilters({ search: event.target.value })} placeholder="Buscar descrição, categoria, conta ou valor" value={search} /></label>
+            <select aria-label="Filtrar por tipo" onChange={(event) => updateFilters({ typeFilter: event.target.value as TypeFilter })} value={typeFilter}><option value="todos">Todos os tipos</option><option value="saida">Despesas</option><option value="entrada">Receitas</option><option value="transferencia">Transferências</option></select>
+            <select aria-label="Filtrar por conta" onChange={(event) => updateFilters({ accountFilter: Number(event.target.value) })} value={accountFilter}><option value={0}>Todas as contas</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.nome}</option>)}</select>
+            <select aria-label="Filtrar por categoria" onChange={(event) => updateFilters({ categoryFilter: Number(event.target.value) })} value={categoryFilter}><option value={0}>Todas as categorias</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.nome}</option>)}</select>
+            <select aria-label="Filtrar por origem" onChange={(event) => updateFilters({ originFilter: event.target.value as OriginFilter })} value={originFilter}><option value="todas">Todas as origens</option><option value="manual">Manual</option><option value="open_finance">Banco</option><option value="conciliada">Manual + Banco</option></select>
+            <select aria-label="Período" onChange={(event) => applyRange(event.target.value)} value={rangeKey === "personalizado" ? "personalizado" : rangeKey}>
+              <option value="">Qualquer data</option>
+              {QUICK_RANGES.map((range) => <option key={range.key} value={range.key}>{range.label}</option>)}
+              {rangeKey === "personalizado" ? <option value="personalizado">Personalizado</option> : null}
+            </select>
+            <label className="filter-date"><span>De</span><input aria-label="Data inicial" onChange={(event) => updateFilters({ startDate: event.target.value })} type="date" value={startDate} /></label>
+            <label className="filter-date"><span>Até</span><input aria-label="Data final" min={startDate || undefined} onChange={(event) => updateFilters({ endDate: event.target.value })} type="date" value={endDate} /></label>
+            <label className="filter-date"><span>Valor mín.</span><input aria-label="Valor mínimo" inputMode="decimal" onChange={(event) => updateFilters({ minAmount: event.target.value.replace(/[^\d.,]/g, "") })} placeholder="0,00" value={minAmount} /></label>
+            <label className="filter-date"><span>Valor máx.</span><input aria-label="Valor máximo" inputMode="decimal" onChange={(event) => updateFilters({ maxAmount: event.target.value.replace(/[^\d.,]/g, "") })} placeholder="0,00" value={maxAmount} /></label>
+          </div>
+          {hasFilters ? (
+            <div className="filter-actions">
+              <button className="text-button clear-filters" onClick={clearFilters} type="button"><FilterX aria-hidden="true" size={15} />Limpar filtros</button>
+              {savingFilterName === null ? (
+                <button className="text-button" onClick={() => setSavingFilterName("")} type="button"><Bookmark aria-hidden="true" size={15} />Salvar filtro</button>
+              ) : (
+                <form className="save-filter-form" onSubmit={storeFilter}>
+                  <input aria-label="Nome do filtro" autoFocus maxLength={40} onChange={(event) => setSavingFilterName(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setSavingFilterName(null); }} placeholder="Ex.: Mercado do mês" required value={savingFilterName} />
+                  <Button disabled={!savingFilterName.trim()} size="sm" type="submit">Salvar</Button>
+                  <Button onClick={() => setSavingFilterName(null)} size="sm" variant="secondary">Cancelar</Button>
+                </form>
+              )}
+            </div>
+          ) : null}
 
           {firstLoad ? (
             <div className="transaction-list">{[1, 2, 3, 4].map((item) => <span className="skeleton skeleton-row" key={item} />)}</div>
@@ -367,8 +520,10 @@ export function TransactionsPage() {
                 <MovementRow
                   key={movementKey(movement)}
                   movement={movement}
+                  onChangeCategory={(item) => { setModalError(""); setRecategorizing({ movement: item, categoryId: item.kind === "transaction" ? item.categoriaId : null }); }}
                   onDelete={(item) => void deleteMovement(item)}
                   onEdit={openEditor}
+                  onUndoReconciliation={(item) => void undoReconciliation(item)}
                 />
               ))}
             </div>
@@ -384,6 +539,35 @@ export function TransactionsPage() {
           ) : null}
         </Card>
       </div>
+
+      <RecurrenceSection
+        accounts={accounts}
+        categories={categories}
+        onChanged={() => void load()}
+        onPrefillUsed={() => {
+          setPrefill(null);
+          const next = new URLSearchParams(searchParams);
+          for (const key of ["recorrente", "descricao", "valor", "recorrencia_categoria", "tipo_recorrencia"]) next.delete(key);
+          setSearchParams(next, { replace: true });
+        }}
+        prefill={prefill}
+        refreshKey={recurrenceRefresh}
+      />
+
+      {recategorizing ? (
+        <Modal error={modalError} onClose={() => setRecategorizing(null)} size="sm" title="Mudar categoria">
+          <div className="form-grid">
+            <p className="field-hint">Vale para <strong>{movementTitle(recategorizing.movement)}</strong> ({formatCurrency(recategorizing.movement.valor)}), vindo do banco. O restante do lançamento continua como o banco informou.</p>
+            <label>Categoria
+              <select autoFocus onChange={(event) => setRecategorizing({ ...recategorizing, categoryId: event.target.value ? Number(event.target.value) : null })} value={recategorizing.categoryId ?? ""}>
+                <option value="">Usar a categoria do banco</option>
+                {categories.map((category) => <option key={category.id} value={category.id}>{category.nome}</option>)}
+              </select>
+            </label>
+            <Button disabled={saving} onClick={() => void saveBankCategory()}>{saving ? "Salvando…" : "Salvar categoria"}</Button>
+          </div>
+        </Modal>
+      ) : null}
 
       {editing ? (
         <Modal error={modalError} onClose={() => setEditing(null)} title={editing.kind === "transfer" ? "Editar transferência" : "Editar transação"}>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import unicodedata
 import uuid
@@ -71,13 +72,50 @@ def get_conversation(usuario_id: int, public_id: str) -> dict:
     try:
         conversation_id = _conversation_id(conn, usuario_id, public_id)
         row = conn.execute("SELECT public_id, titulo, criada_em, atualizada_em FROM lumi_conversations WHERE id = ?", (conversation_id,)).fetchone()
-        messages = conn.execute("SELECT role, content, status, criada_em FROM lumi_messages WHERE conversation_id = ? ORDER BY criada_em, id", (conversation_id,)).fetchall()
+        messages = conn.execute("SELECT role, content, status, criada_em, proposta FROM lumi_messages WHERE conversation_id = ? ORDER BY criada_em, id", (conversation_id,)).fetchall()
         result = _conversation_row(row)
-        result["messages"] = [{"role": item[0], "content": item[1], "status": item[2], "created_at": str(item[3])} for item in messages]
+        result["messages"] = [
+            {
+                "role": item[0],
+                "content": item[1],
+                "status": item[2],
+                "created_at": str(item[3]),
+                "proposal": _stored_proposal(conn, usuario_id, item[4]),
+            }
+            for item in messages
+        ]
         return result
     finally:
         conn.close()
 
+
+def _stored_proposal(conn: DatabaseConnection, usuario_id: int, raw: object) -> dict | None:
+    """The card saved with an assistant message, with its current status.
+
+    Only the token hash is stored, never the confirmation token itself, so a
+    reopened card is read-only: it shows what was proposed and what happened.
+    """
+    if raw is None:
+        return None
+    data = raw if isinstance(raw, dict) else json.loads(str(raw))
+    if not isinstance(data, dict):
+        return None
+    proposal = {key: value for key, value in data.items() if key != "token_hash"}
+    token_hash = data.get("token_hash")
+    if isinstance(token_hash, str):
+        row = conn.execute(
+            "SELECT status, expira_em FROM lumi_action_confirmations WHERE token_hash = ? AND usuario_id = ?",
+            (token_hash, usuario_id),
+        ).fetchone()
+        if row is not None:
+            status = str(row[0])
+            expires = row[1] if isinstance(row[1], datetime) else datetime.fromisoformat(str(row[1]).replace("Z", "+00:00"))
+            if expires.tzinfo is None:
+                expires = expires.replace(tzinfo=timezone.utc)
+            if status == "pending" and expires <= datetime.now(timezone.utc):
+                status = "expired"
+            proposal["status"] = status
+    return proposal
 
 def list_conversations(usuario_id: int) -> list[dict]:
     conn = get_connection()
@@ -123,11 +161,25 @@ def load_context(conn: DatabaseConnection, usuario_id: int, public_id: str) -> t
     return conversation_id, selected
 
 
-def append_message(conn: DatabaseConnection, conversation_id: int, role: str, content: str, status: str = "completed") -> None:
+def append_message(
+    conn: DatabaseConnection,
+    conversation_id: int,
+    role: str,
+    content: str,
+    status: str = "completed",
+    *,
+    proposal: dict | None = None,
+) -> None:
     if role not in {"user", "assistant"} or status not in {"completed", "failed"}:
         raise LumiPersistenceError("Mensagem inválida.")
+    if proposal is not None and role != "assistant":
+        raise LumiPersistenceError("Mensagem inválida.")
     value = _clean(content, MAX_MESSAGE_CHARS)
-    conn.execute("INSERT INTO lumi_messages (conversation_id, role, content, status) VALUES (?, ?, ?, ?)", (conversation_id, role, value, status))
+    proposal_placeholder = "CAST(? AS JSONB)" if conn.dialect_name == "postgresql" else "?"
+    conn.execute(
+        f"INSERT INTO lumi_messages (conversation_id, role, content, status, proposta) VALUES (?, ?, ?, ?, {proposal_placeholder})",
+        (conversation_id, role, value, status, json.dumps(proposal, ensure_ascii=False) if proposal is not None else None),
+    )
     conn.execute("UPDATE lumi_conversations SET atualizada_em = CURRENT_TIMESTAMP WHERE id = ?", (conversation_id,))
 
 

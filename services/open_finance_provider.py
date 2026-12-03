@@ -71,6 +71,24 @@ class OpenFinanceProvider(Protocol):
     def get_item(self, item_id: str) -> OpenFinanceItem:
         ...
 
+    def update_item(self, item_id: str) -> None:
+        """Asks the bank for fresh data; the result arrives later (webhook or next sync)."""
+        self._requester(
+            "PATCH",
+            f"{PLUGGY_API_URL}/items/{quote(item_id, safe='')}",
+            {"X-API-KEY": self._get_api_key()},
+            {},
+        )
+
+    def delete_item(self, item_id: str) -> None:
+        """Revokes the connection at the provider (the user's consent ends)."""
+        self._requester(
+            "DELETE",
+            f"{PLUGGY_API_URL}/items/{quote(item_id, safe='')}",
+            {"X-API-KEY": self._get_api_key()},
+            None,
+        )
+
     def list_accounts(self, item_id: str) -> list[OpenFinanceAccount]:
         ...
 
@@ -102,7 +120,9 @@ def _request_json(
     )
     try:
         with urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
-            body = json.loads(response.read().decode("utf-8"))
+            raw = response.read()
+            # DELETE and PATCH may answer without a body.
+            body = json.loads(raw.decode("utf-8")) if raw.strip() else {}
     except HTTPError as exc:
         if exc.code == 404:
             raise OpenFinanceItemNotFoundError(
@@ -210,17 +230,21 @@ class PluggyOpenFinanceProvider:
             self._api_key_expires_at = time.monotonic() + API_KEY_CACHE_SECONDS
             return access_token
 
-    def create_connect_token(self, client_user_id: str) -> str:
+    def create_connect_token(self, client_user_id: str, item_id: str | None = None) -> str:
+        body: dict = {
+            "options": {
+                "clientUserId": client_user_id,
+                "avoidDuplicates": True,
+            }
+        }
+        if item_id:
+            # Update mode: the widget asks the bank to re-authenticate this item.
+            body["itemId"] = item_id
         response = self._requester(
             "POST",
             f"{PLUGGY_API_URL}/connect_token",
             {"X-API-KEY": self._get_api_key()},
-            {
-                "options": {
-                    "clientUserId": client_user_id,
-                    "avoidDuplicates": True,
-                }
-            },
+            body,
         )
         connect_token = response.get("accessToken")
         if not isinstance(connect_token, str) or not connect_token:

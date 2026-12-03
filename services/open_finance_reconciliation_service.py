@@ -8,6 +8,7 @@ from decimal import Decimal
 from repositories.open_finance_reconciliation_repo import (
     buscar_candidato,
     confirmar_correspondencia,
+    desfazer_correspondencia,
     listar_ids_candidatos,
     listar_sugestoes_conciliacao,
     listar_transacoes_bancarias_para_conciliacao,
@@ -20,6 +21,9 @@ from utils.categorias_padrao import is_provider_neutral_movement
 
 
 DATE_WINDOW_DAYS = 2
+# Matching requires the exact amount (a deliberate product rule: a near amount
+# is a different purchase more often than a rounding difference).
+AMOUNT_TOLERANCE = Decimal("0.00")
 IGNORED_DESCRIPTION_TOKENS = {
     "compra", "pagamento", "debito", "credito", "pix", "ted", "doc",
     "cartao", "estabelecimento", "lancamento",
@@ -85,20 +89,26 @@ def _score_candidate(bank: tuple, manual: tuple) -> dict | None:
     manual_id, manual_account, manual_direction, manual_amount, manual_date, manual_description = manual
     if int(manual_account) != int(account_id):
         return None
-    if str(manual_direction) != str(direction) or _money(manual_amount) != _money(amount):
+    if str(manual_direction) != str(direction):
         return None
+    difference = abs(_money(manual_amount) - _money(amount))
+    if difference > AMOUNT_TOLERANCE:
+        return None
+    exact_amount = difference == 0
     date_distance = abs((_date(manual_date) - _date(bank_date)).days)
     if date_distance > DATE_WINDOW_DAYS:
         return None
 
-    reasons = ["mesma_conta", "mesmo_valor", "mesma_direcao"]
+    reasons = ["mesma_conta", "mesmo_valor" if exact_amount else "valor_aproximado", "mesma_direcao"]
     date_points = 15 if date_distance == 0 else 10 if date_distance == 1 else 5
     reasons.append("mesmo_dia" if date_distance == 0 else "data_proxima")
     description_points, description_reason = _description_points(description, manual_description)
     if description_reason:
         reasons.append(description_reason)
-    score = 75 + date_points + description_points
+    score = (75 if exact_amount else 65) + date_points + description_points
     confidence = "alta" if score >= 90 else "media" if score >= 85 else "baixa"
+    if not exact_amount and confidence == "alta":
+        confidence = "media"
     return {
         "transacao_nivra_id": int(manual_id),
         "confianca": confidence,
@@ -145,7 +155,7 @@ def _validar_correspondencia_atual(row: tuple) -> None:
         raise ReconciliationConflictError("A transação manual sugerida não está mais disponível.")
     if int(row[3]) != int(row[7]):
         raise ReconciliationConflictError("As transações não pertencem mais à mesma conta.")
-    if str(row[4]) != str(row[8]) or _money(row[5]) != _money(row[9]):
+    if str(row[4]) != str(row[8]) or abs(_money(row[5]) - _money(row[9])) > AMOUNT_TOLERANCE:
         raise ReconciliationConflictError("Valor ou tipo da transação manual foi alterado.")
     if abs((_date(row[6]) - _date(row[10])).days) > DATE_WINDOW_DAYS:
         raise ReconciliationConflictError("As datas das transações não correspondem mais.")
@@ -214,3 +224,11 @@ def confirmar_lote_alta_confianca_service(usuario_id: int) -> dict:
         except (ReconciliationConflictError, ReconciliationNotFoundError):
             continue
     return {"confirmadas": confirmed, "solicitadas": len(safe)}
+
+
+def desfazer_conciliacao_service(usuario_id: int, transacao_bancaria_id: int) -> dict:
+    """Undoes a confirmed match: both rows count separately again until reviewed."""
+    if not desfazer_correspondencia(transacao_bancaria_id, usuario_id):
+        raise ReconciliationNotFoundError("Conciliação não encontrada.")
+    detectar_candidatos_conciliacao_service(usuario_id)
+    return {"transacao_bancaria_id": transacao_bancaria_id, "status": "pendente"}

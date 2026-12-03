@@ -11,7 +11,8 @@ TRANSACTION_SELECT = """
            tb.id AS transacao_bancaria_id,
            cb.instituicao_nome,
            cb.ultima_sincronizacao_em,
-           t.parcelamento_id, t.numero_parcela, p.quantidade_parcelas
+           t.parcelamento_id, t.numero_parcela, p.quantidade_parcelas,
+           t.recorrencia_id
     FROM transacoes t
     LEFT JOIN categorias c ON c.id = t.categoria_id
     LEFT JOIN contas conta ON conta.id = t.conta_id
@@ -134,13 +135,16 @@ def listar_transacoes_bancarias_vinculadas(
             SELECT tb.id, tb.valor, tb.direcao, tb.descricao, tb.data,
                    ce.conta_nivra_id, c.nome, tb.metadata_provider,
                    tb.status_conciliacao, tb.transacao_nivra_id,
-                   cb.instituicao_nome, cb.ultima_sincronizacao_em
+                   cb.instituicao_nome, cb.ultima_sincronizacao_em,
+                   cu.id, cu.nome, cu.chave_sistema
             FROM transacoes_bancarias tb
             JOIN contas_bancarias_externas ce
               ON ce.id = tb.conta_bancaria_externa_id
             JOIN conexoes_bancarias cb ON cb.id = ce.conexao_id
             JOIN contas c
               ON c.id = ce.conta_nivra_id AND c.usuario_id = cb.usuario_id
+            LEFT JOIN categorias cu
+              ON cu.id = tb.categoria_id_usuario AND cu.usuario_id = cb.usuario_id
             WHERE {' AND '.join(filtros)}
             ORDER BY tb.data DESC, tb.id DESC
             """,
@@ -224,7 +228,8 @@ def atualizar_transacao_condicional(
 ) -> bool:
     cursor = conn.execute(
         """UPDATE transacoes
-        SET valor = ?, categoria_id = ?, comentario = ?, data = ?, conta_id = ?
+        SET valor = ?, categoria_id = ?, comentario = ?, data = ?, conta_id = ?,
+            recorrencia_ajustada = (recorrencia_id IS NOT NULL)
         WHERE id = ? AND usuario_id = ?
           AND valor = ? AND tipo = ?
           AND categoria_id IS NOT DISTINCT FROM ?
@@ -295,7 +300,8 @@ def atualizar_transacao(
         cursor = conn.execute(
             """
             UPDATE transacoes
-            SET valor = ?, tipo = ?, categoria_id = ?, comentario = ?, data = ?, conta_id = ?
+            SET valor = ?, tipo = ?, categoria_id = ?, comentario = ?, data = ?, conta_id = ?,
+                recorrencia_ajustada = (recorrencia_id IS NOT NULL)
             WHERE id = ? AND usuario_id = ?
             """,
             (

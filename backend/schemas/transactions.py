@@ -44,6 +44,13 @@ class TransactionListItem(BaseModel):
     parcelamento_id: int | None = None
     numero_parcela: int | None = None
     quantidade_parcelas: int | None = None
+    recorrencia_id: int | None = None
+    # Bank row merged into this manual one (only when reconciled), for "Desfazer".
+    transacao_bancaria_id: int | None = None
+    # A bank transaction whose category the user changed.
+    categoria_ajustada: bool = False
+    # An imported refund: a negative expense (reduces spending, never income).
+    estorno: bool = False
 
 
 class TransactionSummary(BaseModel):

@@ -1,4 +1,4 @@
-import { ArrowDownLeft, ArrowRight, ArrowRightLeft, ArrowUpRight, CalendarRange, FolderPlus } from "lucide-react";
+import { ArrowDownLeft, ArrowRight, ArrowRightLeft, ArrowUpRight, CalendarRange, FolderPlus, Repeat2 } from "lucide-react";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
@@ -48,6 +48,8 @@ export function MovementForm({
     ));
   const isTransfer = values.tipo === "transferencia";
   const isInstallment = mode === "create" && !isTransfer && values.forma === "parcelado";
+  const isRecurring = mode === "create" && !isTransfer && values.forma === "recorrente";
+  const recurringDay = values.data ? Number(values.data.slice(8, 10)) : 0;
   const totalCents = Math.round(values.valor * 100);
   const installmentCents = values.quantidadeParcelas > 0
     ? Math.floor(totalCents / values.quantidadeParcelas)
@@ -131,8 +133,19 @@ export function MovementForm({
           <div className="segmented-control installment-type-control" aria-label="Forma da movimentação">
             <button className={values.forma === "avista" ? "is-active" : ""} onClick={() => update("forma", "avista")} type="button">À vista</button>
             <button className={values.forma === "parcelado" ? "is-active" : ""} onClick={() => update("forma", "parcelado")} type="button"><CalendarRange aria-hidden="true" size={16} />Parcelado</button>
+            <button aria-label="Repetir todo mês" className={values.forma === "recorrente" ? "is-active" : ""} onClick={() => update("forma", "recorrente")} type="button"><Repeat2 aria-hidden="true" size={16} />Todo mês</button>
           </div>
         </fieldset>
+      ) : null}
+
+      {isRecurring ? (
+        <div className="installment-preview" role="status">
+          <Repeat2 aria-hidden="true" size={18} />
+          <span>
+            <strong>{recurringDay ? `Repete todo dia ${recurringDay}` : "Escolha a data da primeira vez"}</strong>
+            <small>{recurringDay > 28 ? "Em meses mais curtos, cai no último dia. " : ""}As próximas aparecem até o fim do mês que vem e só contam no saldo quando a data chegar.</small>
+          </span>
+        </div>
       ) : null}
 
       {isInstallment ? (
@@ -202,7 +215,7 @@ export function MovementForm({
       </label>
 
       <Button disabled={saving || !canSubmit} type="submit">
-        {saving ? "Salvando..." : mode === "edit" ? "Salvar alterações" : isTransfer ? "Transferir" : isInstallment ? "Criar parcelamento" : "Adicionar transação"}
+        {saving ? "Salvando..." : mode === "edit" ? "Salvar alterações" : isTransfer ? "Transferir" : isInstallment ? "Criar parcelamento" : isRecurring ? "Criar recorrência" : "Adicionar transação"}
       </Button>
     </form>
   );

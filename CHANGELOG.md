@@ -4,6 +4,78 @@ Todas as alterações importantes da Nivra serão documentadas neste arquivo. O 
 
 ## [Unreleased]
 
+### Transações, recorrentes, Lumi e Open Finance (03/12/2026, segunda rodada)
+
+Transações:
+- **Exportar CSV** com os filtros atuais (BOM, ";" e vírgula decimal, para
+  Excel/Sheets em pt-BR); fórmulas em descrições são neutralizadas; limite de
+  10.000 linhas e de 20 exportações por hora;
+- **busca por valor** ("54,90", "R$ 1.234,56") e faixa de valor mín./máx.;
+  períodos rápidos (Este mês, Mês passado, Últimos 30 dias, Este ano); os
+  filtros ficam na URL (link e voltar funcionam) e podem ser **salvos** neste
+  navegador;
+- **Evolução mensal** no Início: entradas, gastos e resultado em 6 ou 12 meses
+  (gráfico próprio em SVG, com tabela acessível); cada mês abre suas
+  transações. Substitui o cartão de 4 barras;
+- **Transações recorrentes** (migration `c8d9e0f1a2b3`): aluguel, assinaturas,
+  salário. A Nivra registra as próximas até o fim do mês seguinte; as futuras
+  só contam no saldo quando a data chega. Editar muda só as futuras (as
+  ajustadas à mão ficam); pausar/excluir removem as futuras e mantêm o
+  passado. "Todo mês" no formulário, seção "Recorrentes" e "Tornar recorrente"
+  nas recorrências detectadas do Início. Job opcional
+  `GET /api/internal/jobs/recurrences` (`RECURRENCE_JOBS_ENABLED`); sem cron, o
+  app gera ao abrir.
+
+Lumi (migration `d9e0f1a2b3c4`):
+- passa a ver **orçamentos, metas e recorrências** cadastrados;
+- entende **pedidos livres** ("gastei 50 no mercado ontem"): o modelo só
+  preenche os campos de uma proposta; o servidor valida conta, categoria,
+  valor e data, e nada é registrado sem o usuário confirmar no cartão;
+- cartões de proposta ficam salvos na conversa e reabrem **só para leitura**
+  (o token de confirmação nunca é guardado); perguntas sem resposta ficam
+  marcadas com "Tentar novamente" e fora do contexto do modelo;
+- limites são checados **antes** de salvar a mensagem; **limite diário de
+  tokens** por usuário (`LUMI_DAILY_TOKEN_BUDGET`, padrão 60.000) para o plano
+  gratuito do provedor;
+- "Salvar memória", "Apagar todas as conversas/memórias" com confirmação;
+  respostas com listas, tabelas, negrito e valores destacados (sem HTML cru);
+  sugestões a partir dos dados do mês e "Perguntar à Lumi" nos avisos do
+  Início; textos de "somente leitura" seguem as flags reais.
+
+Open Finance (continua em demonstração; migration `e0f1a2b3c4d5`):
+- **Desconectar** (revoga na Pluggy) mantendo o que já foi conciliado ou
+  **apagando os dados importados**; **Reconectar** quando o banco pede novo
+  login, confirmação ou o acesso expira, com a mensagem real do motivo;
+- "Atualizar dados" também pede dados novos ao banco; conexões e contas vêm
+  numa única chamada;
+- **mudar a categoria** de um lançamento do banco (vale para histórico,
+  relatórios, orçamentos e Lumi); **desfazer uma conciliação**;
+- **importar extrato OFX/CSV** (gratuito): prévia antes de importar,
+  reimportar não duplica, passa pela mesma revisão de correspondências e não
+  muda o saldo da conta;
+- a revisão de correspondências e a exclusão de parcelamento usam a
+  confirmação da Nivra (fim dos últimos `window.confirm`).
+
+Importação de extrato do banco (regras):
+- chave de cada lançamento = Identificador + Valor (o estorno repete o
+  identificador da compra), única por usuário; reimportar não duplica;
+- "Aplicação RDB"/"Resgate RDB" são transferências internas (fora de renda e
+  gasto); estornos e reembolsos abatem o gasto (despesa negativa, nunca
+  renda); "Pagamento de fatura" fica neutro quando há compras de cartão na
+  Nivra (senão conta como gasto, para não sumir);
+- valores sempre em `Decimal`; o extrato nunca muda o saldo da conta;
+- simulação com totais por mês, tipos e possíveis duplicatas (manuais ou do
+  banco, mesmo valor e data ±1 dia), sem exibir descrições;
+- `python -m scripts.import_statement` para um único usuário por e-mail:
+  simula por padrão, grava só com `--apply --backup-feito`, para se o e-mail
+  não existir ou repetir, nunca cria conta, `--desfazer` remove o extrato;
+- extratos (`extrato*.csv`, `*.ofx`) e `backups/` no `.gitignore`.
+
+Fora desta rodada, por decisão registrada: tolerância de valor na conciliação
+(uma regra existente exige valor exato), mapa por ID de categoria da Pluggy
+(sem a tabela oficial de IDs) e sincronização incremental (a sincronização
+atual remove o que some do retrato completo).
+
 ### Refinamento do site e Gastos por categoria (03/12/2026)
 
 - **Gastos por categoria** no Início: barras com valor e participação de cada

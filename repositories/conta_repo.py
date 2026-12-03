@@ -73,7 +73,8 @@ def listar_contas_com_saldo(
                    cb.ultima_sincronizacao_em
             FROM contas c
             CROSS JOIN (SELECT ? AS hoje) ref
-            LEFT JOIN contas_bancarias_externas ce ON ce.conta_nivra_id = c.id
+            LEFT JOIN contas_bancarias_externas ce
+              ON ce.conta_nivra_id = c.id AND ce.external_account_id <> 'arquivo'
             LEFT JOIN conexoes_bancarias cb ON cb.id = ce.conexao_id
             WHERE c.usuario_id = ? {filtro_ativo}
             ORDER BY c.ativo DESC, c.principal DESC, LOWER(c.nome)
@@ -98,7 +99,8 @@ def buscar_conta_por_id(
                    cb.ultima_sincronizacao_em
             FROM contas c
             CROSS JOIN (SELECT ? AS hoje) ref
-            LEFT JOIN contas_bancarias_externas ce ON ce.conta_nivra_id = c.id
+            LEFT JOIN contas_bancarias_externas ce
+              ON ce.conta_nivra_id = c.id AND ce.external_account_id <> 'arquivo'
             LEFT JOIN conexoes_bancarias cb ON cb.id = ce.conexao_id
             WHERE c.id = ? AND c.usuario_id = ? {filtro_ativo}
             """,

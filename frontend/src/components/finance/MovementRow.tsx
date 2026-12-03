@@ -1,4 +1,4 @@
-import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, Check, Landmark, Pencil, Trash2 } from "lucide-react";
+import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, Check, Landmark, Pencil, Repeat2, Tag, Trash2, Unlink } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { IconButton } from "../ui/IconButton";
@@ -26,6 +26,9 @@ export type Movement =
       parcelamentoId: number | null;
       numeroParcela: number | null;
       quantidadeParcelas: number | null;
+      recorrenciaId: number | null;
+      transacaoBancariaId: number | null;
+      categoriaAjustada: boolean;
     }
   | {
       kind: "transfer";
@@ -61,6 +64,9 @@ export function movementFromTransaction(transaction: Transaction): Movement {
     parcelamentoId: transaction.parcelamento_id,
     numeroParcela: transaction.numero_parcela,
     quantidadeParcelas: transaction.quantidade_parcelas,
+    recorrenciaId: transaction.recorrencia_id ?? null,
+    transacaoBancariaId: transaction.transacao_bancaria_id ?? null,
+    categoriaAjustada: Boolean(transaction.categoria_ajustada),
   };
 }
 
@@ -101,6 +107,10 @@ interface MovementRowProps {
   /** Omit both to render a read-only row (e.g. on the Dashboard). */
   onEdit?: (movement: Movement) => void;
   onDelete?: (movement: Movement) => void;
+  /** Bank rows are read-only except for their category. */
+  onChangeCategory?: (movement: Movement) => void;
+  /** Manual rows merged with a bank row can be split again. */
+  onUndoReconciliation?: (movement: Movement) => void;
 }
 
 function OriginBadges({ movement }: { movement: Extract<Movement, { kind: "transaction" }> }) {
@@ -122,8 +132,10 @@ function OriginBadges({ movement }: { movement: Extract<Movement, { kind: "trans
   );
 }
 
-export function MovementRow({ movement, onDelete, onEdit }: MovementRowProps) {
+export function MovementRow({ movement, onChangeCategory, onDelete, onEdit, onUndoReconciliation }: MovementRowProps) {
   const isIncome = movement.tipo === "entrada";
+  // Imported refunds are negative expenses: shown as money back, not as income.
+  const isRefund = movement.kind === "transaction" && movement.valor < 0;
   const isTransfer = movement.kind === "transfer";
   const title = movementTitle(movement);
   const Icon = isTransfer ? ArrowRightLeft : isIncome ? ArrowDownLeft : ArrowUpRight;
@@ -131,9 +143,12 @@ export function MovementRow({ movement, onDelete, onEdit }: MovementRowProps) {
   const installment = movement.kind === "transaction" && movement.parcelamentoId && movement.numeroParcela && movement.quantidadeParcelas
     ? movement
     : null;
+  const canRecategorize = Boolean(onChangeCategory) && movement.kind === "transaction" && movement.origem === "open_finance";
+  const canUndo = Boolean(onUndoReconciliation) && movement.kind === "transaction" && movement.conciliadaComBanco && movement.transacaoBancariaId !== null;
+  const hasActions = canChange || canRecategorize || canUndo;
 
   return (
-    <div className={`transaction-row${canChange ? " transaction-row-actions" : ""}`}>
+    <div className={`transaction-row${hasActions ? " transaction-row-actions" : ""}`}>
       <span className={`transaction-icon ${isTransfer ? "transfer" : isIncome ? "income" : "expense"}`}><Icon aria-hidden="true" size={18} /></span>
       <span className="transaction-info">
         <span className="transaction-title-line">
@@ -147,6 +162,12 @@ export function MovementRow({ movement, onDelete, onEdit }: MovementRowProps) {
               {installment.numeroParcela}/{installment.quantidadeParcelas}
             </Link>
           ) : null}
+          {isRefund ? <span className="installment-badge static">Estorno</span> : null}
+          {movement.kind === "transaction" && movement.recorrenciaId ? (
+            <Link aria-label="Transação recorrente: ver recorrências" className="installment-badge recurring-badge" to="/transactions#recurrences">
+              <Repeat2 aria-hidden="true" size={12} />Recorrente
+            </Link>
+          ) : null}
         </span>
         <small>
           {movement.kind === "transfer" ? `${movement.contaOrigem} → ${movement.contaDestino}` : `${movement.categoria || "Sem categoria"} · ${movement.conta}`}
@@ -154,13 +175,15 @@ export function MovementRow({ movement, onDelete, onEdit }: MovementRowProps) {
         </small>
         {movement.kind === "transaction" ? <OriginBadges movement={movement} /> : null}
       </span>
-      <strong className={isIncome ? "amount-income" : isTransfer ? "" : "amount-expense"}>
-        {isIncome ? "+" : isTransfer ? "" : "−"} {formatCurrency(movement.valor)}
+      <strong className={isIncome || isRefund ? "amount-income" : isTransfer ? "" : "amount-expense"}>
+        {isIncome || isRefund ? "+" : isTransfer ? "" : "−"} {formatCurrency(Math.abs(movement.valor))}
       </strong>
-      {canChange ? (
+      {hasActions ? (
         <span className="movement-actions">
-          <IconButton icon={Pencil} label={`Editar ${title}`} onClick={() => onEdit?.(movement)} size={15} />
-          <IconButton icon={Trash2} label={`Excluir ${title}`} onClick={() => onDelete?.(movement)} size={15} tone="danger" />
+          {canUndo ? <IconButton icon={Unlink} label={`Desfazer conciliação de ${title}`} onClick={() => onUndoReconciliation?.(movement)} size={15} /> : null}
+          {canRecategorize ? <IconButton icon={Tag} label={`Mudar categoria de ${title}`} onClick={() => onChangeCategory?.(movement)} size={15} /> : null}
+          {canChange ? <IconButton icon={Pencil} label={`Editar ${title}`} onClick={() => onEdit?.(movement)} size={15} /> : null}
+          {canChange ? <IconButton icon={Trash2} label={`Excluir ${title}`} onClick={() => onDelete?.(movement)} size={15} tone="danger" /> : null}
         </span>
       ) : null}
     </div>

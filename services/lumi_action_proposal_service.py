@@ -242,3 +242,129 @@ def criar_proposta_da_mensagem(
         tuple(warnings),
         confirmation,
     )
+
+
+def _match_by_name(items: list[dict], name: str | None) -> dict | None:
+    """Exact (accent/case-insensitive) match first, then a single partial match."""
+    if not name:
+        return None
+    exact = _find_owned_entity(items, name)
+    if exact is not None:
+        return exact
+    wanted = _normalize(name)
+    partial = [item for item in items if wanted in _normalize(str(item["nome"])) or _normalize(str(item["nome"])) in wanted]
+    return partial[0] if len(partial) == 1 else None
+
+
+def criar_proposta_estruturada(
+    usuario_id: int,
+    arguments: dict[str, str],
+    *,
+    today: date | None = None,
+) -> tuple[ActionProposalDecision, dict[str, object]]:
+    """Builds a proposal from fields the model extracted from free text.
+
+    The model only fills fields; every value is resolved and validated here
+    against the user's own accounts, categories and transactions, exactly like
+    the labeled-message path. Nothing executes without the user's explicit
+    confirmation. Returns the decision and a short note for the model.
+    """
+    accounts = [item for item in listar_contas_formatadas(usuario_id) if bool(item["ativo"])]
+    categories = listar_categorias_formatadas(usuario_id)
+    options = {
+        "accounts": [str(item["nome"]) for item in accounts],
+        "categories": [str(item["nome"]) for item in categories],
+    }
+    action = arguments.get("acao")
+    if action == "editar":
+        try:
+            transaction_id = int(arguments.get("transacao_id", ""))
+        except ValueError:
+            decision = ActionProposalDecision("update_transaction", "Qual transação você quer alterar?", {}, ("transação inequívoca",), (), None)
+            return decision, {"status": "needs_info", "missing_fields": ["transacao_id"], "hint": "Use find_transactions para achar o id."}
+        changes: dict[str, object] = {}
+        warnings: list[str] = []
+        if arguments.get("valor"):
+            try:
+                amount = Decimal(arguments["valor"]).quantize(Decimal("0.01"))
+            except (InvalidOperation, ValueError):
+                amount = None
+            if amount is None or not amount.is_finite() or amount <= 0 or amount > MAX_ACTION_AMOUNT:
+                warnings.append("O valor informado não é válido.")
+            else:
+                changes["amount"] = format(amount, "f")
+        if arguments.get("descricao"):
+            changes["description"] = arguments["descricao"][:255]
+        if arguments.get("data"):
+            parsed = _parse_date(arguments["data"])
+            if parsed is None:
+                warnings.append("A data deve usar o formato AAAA-MM-DD.")
+            else:
+                changes["date"] = parsed.isoformat()
+        if arguments.get("categoria"):
+            category = _match_by_name(categories, arguments["categoria"])
+            if category is None:
+                warnings.append("A categoria informada não foi encontrada.")
+            else:
+                changes["category"] = {"id": int(category["id"]), "name": str(category["nome"])}
+        if arguments.get("conta"):
+            account = _match_by_name(accounts, arguments["conta"])
+            if account is None:
+                warnings.append("A conta informada não foi encontrada entre suas contas ativas.")
+            else:
+                changes["account"] = {"id": int(account["id"]), "name": str(account["nome"])}
+        if warnings:
+            decision = ActionProposalDecision("update_transaction", warnings[0], {}, (), tuple(warnings), None)
+            return decision, {"status": "needs_info", "warnings": warnings, "options": options}
+        decision = criar_proposta_de_edicao(usuario_id, transaction_id, changes)
+        status = "ready" if decision.confirmation is not None else "needs_info"
+        return decision, {"status": status, "summary": decision.summary, "missing_fields": list(decision.missing_fields), "warnings": list(decision.warnings)}
+
+    action_type: ActionType = "create_income" if action == "criar_receita" else "create_expense"
+    warnings = []
+    amount = None
+    raw_amount = arguments.get("valor", "")
+    if raw_amount:
+        try:
+            amount = Decimal(raw_amount).quantize(Decimal("0.01"))
+        except (InvalidOperation, ValueError):
+            amount = None
+        if amount is None or not amount.is_finite() or amount <= 0 or amount > MAX_ACTION_AMOUNT:
+            warnings.append("O valor informado não é válido para uma proposta financeira.")
+            amount = None
+    description = (arguments.get("descricao") or "").strip() or None
+    if description and len(description) > 255:
+        warnings.append("A descrição excede o limite permitido.")
+        description = None
+    account = _match_by_name(accounts, arguments.get("conta"))
+    if arguments.get("conta") and account is None:
+        warnings.append("A conta informada não foi encontrada entre suas contas ativas.")
+    if account is None and not arguments.get("conta"):
+        # Without an account named, use the main one (or the only one).
+        principal = [item for item in accounts if bool(item.get("principal"))]
+        account = principal[0] if principal else accounts[0] if len(accounts) == 1 else None
+    category = _match_by_name(categories, arguments.get("categoria"))
+    if arguments.get("categoria") and category is None:
+        warnings.append("A categoria informada não foi encontrada nas suas categorias.")
+    parsed_date = _parse_date(arguments.get("data")) if arguments.get("data") else (today or user_today(usuario_id))
+    if arguments.get("data") and parsed_date is None:
+        warnings.append("A data deve usar o formato AAAA-MM-DD.")
+    payload: dict[str, object] = {
+        "amount": format(amount, "f") if amount is not None else None,
+        "description": description,
+        "date": parsed_date.isoformat() if parsed_date else None,
+        "account": {"id": int(account["id"]), "name": str(account["nome"])} if account else None,
+        "category": {"id": int(category["id"]), "name": str(category["nome"])} if category else None,
+    }
+    missing = [
+        name for name, present in (
+            ("valor", amount is not None), ("descrição", bool(description)), ("conta", account is not None),
+            ("categoria", category is not None), ("data", parsed_date is not None),
+        ) if not present
+    ]
+    confirmation = criar_confirmacao_pendente(usuario_id, action_type, payload) if not missing and not warnings else None
+    decision = ActionProposalDecision(action_type, _describe(action_type, amount, description), payload, tuple(missing), tuple(warnings), confirmation)
+    note: dict[str, object] = {"status": "ready" if confirmation else "needs_info", "summary": decision.summary}
+    if missing or warnings:
+        note.update({"missing_fields": missing, "warnings": warnings, "options": options})
+    return decision, note

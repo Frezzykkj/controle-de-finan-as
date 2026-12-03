@@ -1,9 +1,10 @@
-import { AlertTriangle, ArrowDownLeft, ArrowRight, ArrowUpRight, CalendarRange, CheckCircle2, CircleDollarSign, CreditCard, Info, ListOrdered, Plus, ReceiptText, Repeat2, ScanSearch, TrendingDown, TrendingUp } from "lucide-react";
+import { AlertTriangle, ArrowDownLeft, ArrowRight, ArrowUpRight, CalendarRange, CheckCircle2, CircleDollarSign, CreditCard, Info, ListOrdered, Plus, ReceiptText, Repeat2, ScanSearch, TrendingDown } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { useAuth } from "../app/providers";
 import { useLumiAvailability } from "../components/assistant/useLumiAvailability";
+import { EvolutionChart } from "../components/finance/EvolutionChart";
 import { CategoryBreakdown } from "../components/finance/CategoryBreakdown";
 import { MovementRow, movementKey, movementsFromPage } from "../components/finance/MovementRow";
 import type { Movement } from "../components/finance/MovementRow";
@@ -89,9 +90,6 @@ export function DashboardPage() {
     .filter((value): value is string => Boolean(value))
     .sort();
   const latestBankSync = bankSyncDates[bankSyncDates.length - 1];
-  const recentTrendPoints = insights?.monthly_trend.points.slice(-4) ?? [];
-  const trendMaximum = Math.max(...recentTrendPoints.map((point) => point.expenses), 1);
-  const expenseTrendDirection = insights?.monthly_trend.expense_direction;
   const result = profit ? monthResult(profit.lucro) : null;
   const insightIcon = (severity: InsightSeverity) => {
     if (severity === "danger" || severity === "warning") return <AlertTriangle aria-hidden="true" size={20} />;
@@ -175,7 +173,12 @@ export function DashboardPage() {
                 <div>
                   <strong>{item.title}</strong>
                   <p>{item.description}</p>
-                  {item.action_path && item.action_label ? <Link className="attention-action" to={item.action_path}>{item.action_label}<ArrowRight aria-hidden="true" size={14} /></Link> : null}
+                  <span className="attention-actions">
+                    {item.action_path && item.action_label ? <Link className="attention-action" to={item.action_path}>{item.action_label}<ArrowRight aria-hidden="true" size={14} /></Link> : null}
+                    {lumi.status === "enabled" ? (
+                      <Link className="attention-action" to={`/lumi?pergunta=${encodeURIComponent(`Me explique: ${item.title}`)}`}>Perguntar à Lumi</Link>
+                    ) : null}
+                  </span>
                 </div>
               </div>
             ))}
@@ -305,48 +308,8 @@ export function DashboardPage() {
         </Card>
       </section>
 
-      <section aria-label="Tendência e recorrências" className="insight-detail-grid" id="recurrences">
-        <Card className="insight-detail-card">
-          <div className="card-heading card-heading-row">
-            <div>
-              <span className="section-kicker">Tendência recente</span>
-              <h2>Evolução dos gastos</h2>
-            </div>
-            <span className="insight-overview-icon">
-              {expenseTrendDirection === "down" ? <TrendingDown aria-hidden="true" size={20} /> : <TrendingUp aria-hidden="true" size={20} />}
-            </span>
-          </div>
-          {loading ? (
-            <div aria-label="Calculando tendência" className="insight-overview-loading">
-              <span className="skeleton skeleton-line" />
-              <span className="skeleton skeleton-row" />
-            </div>
-          ) : insights === null ? (
-            <p className="section-unavailable">A tendência está temporariamente indisponível.</p>
-          ) : recentTrendPoints.every((point) => point.expenses === 0) ? (
-            <div className="insight-empty">
-              <strong>Ainda não há histórico suficiente</strong>
-              <p>Os próximos meses formarão uma comparação automática dos seus gastos.</p>
-            </div>
-          ) : (
-            <>
-              <div className="trend-summary">
-                <strong>{insights.monthly_trend.expense_change_percent === null ? "Histórico inicial" : `${Math.abs(insights.monthly_trend.expense_change_percent).toFixed(0)}%`}</strong>
-                <span>{expenseTrendDirection === "up" ? "de aumento" : expenseTrendDirection === "down" ? "de redução" : expenseTrendDirection === "stable" ? "sem variação relevante" : "sem base anterior"}</span>
-              </div>
-              <div className="trend-bars">
-                {recentTrendPoints.map((point) => (
-                  <div className="trend-bar-item" key={point.month}>
-                    <span className="trend-bar-value">{formatCurrency(point.expenses)}</span>
-                    <span className="trend-bar-track"><i style={{ height: `${Math.max(6, (point.expenses / trendMaximum) * 100)}%` }} /></span>
-                    <small>{formatMonth(point.month)}</small>
-                  </div>
-                ))}
-              </div>
-              <p className="insight-overview-note">Comparação de {insights.monthly_trend.comparison_basis === "same_day" ? "períodos equivalentes até o mesmo dia" : "meses completos"}.</p>
-            </>
-          )}
-        </Card>
+      <section aria-label="Evolução e recorrências" className="insight-detail-grid" id="recurrences">
+        <EvolutionChart />
 
         <Card className="insight-detail-card">
           <div className="card-heading card-heading-row">
@@ -378,6 +341,9 @@ export function DashboardPage() {
                   <span className="financial-pattern-amount">
                     <strong>{formatCurrency(recurrence.typical_amount)}</strong>
                     <small>{recurrence.confidence === "high" ? "Alta confiança" : "Provável"}</small>
+                    {(recurrence.frequency === "monthly" || recurrence.frequency === "approximately_monthly") && !recurrence.sources.includes("card") ? (
+                      <Link className="text-link pattern-action" to={`/transactions?recorrente=1&descricao=${encodeURIComponent(recurrence.description)}&valor=${recurrence.typical_amount}`}>Tornar recorrente</Link>
+                    ) : null}
                   </span>
                 </div>
               ))}

@@ -1,4 +1,6 @@
 import unittest
+
+from tests.integration._alembic_head import current_head
 from pathlib import Path
 
 from tests.db_support import scratch_db_path
@@ -63,7 +65,7 @@ class FinancialThresholdMigrationTests(unittest.TestCase):
             command.upgrade(config, "head")
             self.assertEqual(
                 connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one(),
-                "b7c8d9e0f1a2",
+                current_head(),
             )
 
 

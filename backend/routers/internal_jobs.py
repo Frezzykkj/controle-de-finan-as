@@ -5,13 +5,14 @@ import secrets
 
 from fastapi import APIRouter, Header, HTTPException, Request, status
 
-from backend.schemas.jobs import PeriodicSummaryTriggerResponse
+from backend.schemas.jobs import PeriodicSummaryTriggerResponse, RecurrenceJobResponse
 from services.financial_alert_job_service import financial_alert_job_runner
 from services.financial_threshold_alert_service import financial_threshold_alerts_enabled
 from services.notification_maintenance_service import (
     notification_maintenance_enabled,
     notification_maintenance_runner,
 )
+from services.recorrencia_service import executar_job_recorrencias, recurrence_jobs_enabled
 from services.periodic_summary_job_service import (
     current_civil_date,
     periodic_summary_job_runner,
@@ -139,3 +140,28 @@ def trigger_notification_maintenance(
             detail="Manutenção falhou; consulte o tracking operacional.",
         )
     return PeriodicSummaryTriggerResponse(status=result.status, results=[result.public_dict()])
+
+
+@router.get(
+    "/internal/jobs/recurrences",
+    response_model=RecurrenceJobResponse,
+    include_in_schema=False,
+)
+def trigger_recurrences(
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> RecurrenceJobResponse:
+    _authenticate_scheduler(authorization)
+    _reject_scheduler_input(request)
+    if not recurrence_jobs_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Job de recorrências desativado.",
+        )
+    result = executar_job_recorrencias()
+    if result["status"] == "failed":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Execução de recorrências falhou; consulte os logs.",
+        )
+    return RecurrenceJobResponse(**result)

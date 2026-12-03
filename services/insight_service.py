@@ -323,6 +323,40 @@ def _monthly_trend(usuario_id: int, effective_end: date) -> dict:
     }
 
 
+EVOLUTION_MONTH_OPTIONS = (6, 12)
+
+
+def obter_evolucao_mensal_service(usuario_id: int, meses: int = 6, *, hoje: date | None = None) -> dict:
+    """Income, expenses and result per calendar month, oldest first.
+
+    Same rules as the insights: card purchases count as expenses, transfers and
+    neutral bank movements don't. The current month only counts up to today, so
+    future-dated installments or recurrences never inflate it.
+    """
+    if meses not in EVOLUTION_MONTH_OPTIONS:
+        raise ValueError("Escolha 6 ou 12 meses.")
+    today = hoje or user_today(usuario_id)
+    first_month = _shift_month(today.replace(day=1), -(meses - 1))
+    entries = _period_entries(usuario_id, first_month.isoformat(), today.isoformat())
+    points = []
+    for offset in range(meses):
+        month_start = _shift_month(first_month, offset)
+        last_day = calendar.monthrange(month_start.year, month_start.month)[1]
+        month_end = min(month_start.replace(day=last_day), today)
+        totals = _entry_totals([
+            entry for entry in entries
+            if month_start.isoformat() <= str(entry["date"]) <= month_end.isoformat()
+        ])
+        points.append({
+            "month": month_start.strftime("%Y-%m"),
+            "income": float(_money(totals["income"])),
+            "expenses": float(_money(totals["expenses"])),
+            "result": float(_money(totals["savings"])),
+            "partial": month_end < month_start.replace(day=last_day),
+        })
+    return {"months": meses, "points": points}
+
+
 def _summary_payload(values: dict[str, Decimal]) -> dict[str, float]:
     return {key: float(_money(value)) for key, value in values.items()}
 
@@ -732,9 +766,12 @@ def obter_insights_financeiros_service(
     expense_total = sum((_money(item["total"]) for item in expense_categories), Decimal("0.00"))
     other_expense_total = sum((_money(item["total"]) for item in expense_categories[5:]), Decimal("0.00"))
     anomaly_history_start = _shift_month(requested_start, -ANOMALY_HISTORY_MONTHS)
+    # Refunds are negative expenses: they net the totals, but are not purchases
+    # for pattern, anomaly or "largest expense" analysis.
+    purchase_history = [entry for entry in history_entries if _money(entry["amount"]) > 0]
     anomaly_entries = [
         entry
-        for entry in history_entries
+        for entry in purchase_history
         if anomaly_history_start.isoformat() <= str(entry["date"]) <= end
     ]
     unusual = detect_unusual_expenses(
@@ -742,8 +779,8 @@ def obter_insights_financeiros_service(
         requested_start,
         effective_end,
     )
-    recurrences = detect_recurring_expenses(history_entries)
-    largest_expenses = _largest_expenses(entries)
+    recurrences = detect_recurring_expenses(purchase_history)
+    largest_expenses = _largest_expenses([entry for entry in entries if _money(entry["amount"]) > 0])
     projection = _monthly_projection(
         usuario_id,
         requested_start,
@@ -837,6 +874,7 @@ def obter_contexto_financeiro_lumi_service(
         data_fim,
         hoje=hoje,
     )
+    planning = _planejamento_lumi(usuario_id, hoje or user_today(usuario_id))
     contas = listar_contas_formatadas(usuario_id)
     saldo_total_atual = sum(
         (_money(conta["saldo_atual"]) for conta in contas),
@@ -908,16 +946,89 @@ def obter_contexto_financeiro_lumi_service(
         ],
         "unusual_expenses": insights["unusual_expenses"],
         "attention": insights["attention"],
+        "budgets": planning["budgets"],
+        "goals": planning["goals"],
+        "scheduled_recurrences": planning["scheduled_recurrences"],
         "evidence": {
             "financial_position": "observed",
             "recurrences": "deterministic_inference",
             "unusual_expenses": "deterministic_inference",
-            "budgets": "unavailable",
-            "goals": "unavailable",
+            "budgets": "observed" if planning["budgets_available"] else "unavailable",
+            "goals": "observed" if planning["goals_available"] else "unavailable",
+            "scheduled_recurrences": "observed",
         },
         "capabilities": {
-            "budgets_available": False,
-            "goals_available": False,
+            "budgets_available": planning["budgets_available"],
+            "goals_available": planning["goals_available"],
             "recurrences_available": True,
         },
     }
+
+
+def _planejamento_lumi(usuario_id: int, hoje: date) -> dict:
+    """Budgets of the current month, active goals and user-created recurrences.
+
+    Each part is optional: a failure only marks it unavailable, so Lumi keeps
+    answering with the rest of the context.
+    """
+    result: dict = {
+        "budgets": [], "goals": [], "scheduled_recurrences": [],
+        "budgets_available": False, "goals_available": False,
+    }
+    try:
+        from services.budget_service import list_budgets_service
+
+        result["budgets"] = [
+            {
+                "category": item["category"]["name"],
+                "period": item["period"],
+                "limit": float(item["limit"]),
+                "spent": float(item["spent"]),
+                "remaining": float(item["remaining"]),
+                "usage_percentage": float(item["usage_percentage"]),
+                "status": (
+                    "exceeded" if item["remaining"] < 0
+                    else "near_limit" if item["usage_percentage"] >= 80
+                    else "on_track"
+                ),
+            }
+            for item in list_budgets_service(usuario_id, hoje.strftime("%Y-%m"), today=hoje)
+        ]
+        result["budgets_available"] = True
+    except Exception:  # noqa: BLE001
+        logger.warning("lumi_context_budgets_unavailable", exc_info=True)
+    try:
+        from services.goal_service import list_goals_service
+
+        result["goals"] = [
+            {
+                "name": item["name"],
+                "target_amount": float(item["target_amount"]),
+                "saved_amount": float(item["saved_amount"]),
+                "remaining_amount": float(item["remaining_amount"]),
+                "progress_percentage": float(item["progress_percentage"]),
+                "deadline": item["deadline"],
+                "completed": bool(item["completed"]),
+            }
+            for item in list_goals_service(usuario_id, include_archived=False, today=hoje)
+        ]
+        result["goals_available"] = True
+    except Exception:  # noqa: BLE001
+        logger.warning("lumi_context_goals_unavailable", exc_info=True)
+    try:
+        from services.recorrencia_service import listar_recorrencias_service
+
+        result["scheduled_recurrences"] = [
+            {
+                "description": item["descricao"],
+                "type": item["tipo"],
+                "amount": item["valor"],
+                "day_of_month": item["dia_do_mes"],
+                "next_date": item["proxima_data"],
+                "active": item["ativa"],
+            }
+            for item in listar_recorrencias_service(usuario_id)
+        ]
+    except Exception:  # noqa: BLE001
+        logger.warning("lumi_context_recurrences_unavailable", exc_info=True)
+    return result

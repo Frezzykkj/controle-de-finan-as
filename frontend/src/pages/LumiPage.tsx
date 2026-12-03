@@ -1,26 +1,27 @@
-import { Bot, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { Bot, BookmarkPlus, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { LumiComposer } from "../components/assistant/LumiComposer";
 import { LumiMessage, type LumiConversationMessage } from "../components/assistant/LumiMessage";
+import { DEFAULT_SUGGESTIONS, buildLumiSuggestions } from "../components/assistant/lumiSuggestions.js";
 import { Button } from "../components/ui/Button";
 import { useConfirm } from "../components/ui/ConfirmDialog";
 import { Feedback } from "../components/ui/Feedback";
 import { IconButton } from "../components/ui/IconButton";
 import { PageHeader } from "../components/ui/PageHeader";
 import { ApiError, api } from "../services/api";
-import type { LumiActionConfirmationResponse, LumiActionProposal, LumiConversationSummary, LumiHistoryMessage } from "../types";
+import type { LumiActionConfirmationResponse, LumiActionProposal, LumiConversation, LumiConversationSummary, LumiHistoryMessage, LumiMemory } from "../types";
+import { getCurrentMonthRange } from "../utils/formatters";
 
 const MAX_MESSAGE_LENGTH = 2_000;
 const MAX_HISTORY_MESSAGES = 6;
 const MAX_HISTORY_TOTAL_CHARS = 12_000;
-const SUGGESTIONS = [
-  "Quanto eu gastei este mês?",
-  "Como estou em relação ao mês passado?",
-  "Quais foram meus maiores gastos?",
-  "Tenho alguma cobrança recorrente próxima?",
-  "Como estão meus cartões?",
-  "Qual é minha projeção para este mês?",
+const MEMORY_CATEGORIES: Array<{ value: LumiMemory["category"]; label: string }> = [
+  { value: "preference", label: "Preferência" },
+  { value: "goal", label: "Objetivo" },
+  { value: "personal_context", label: "Contexto pessoal" },
 ];
 
 interface LumiRequestError {
@@ -34,6 +35,20 @@ let messageSequence = 0;
 function newMessage(role: LumiConversationMessage["role"], content: string, proposal?: LumiActionProposal, quickActions?: string[]): LumiConversationMessage {
   messageSequence += 1;
   return { id: `${role}-${messageSequence}`, role, content, proposal, quickActions };
+}
+
+/** Messages of a saved conversation, with cards (read-only) and unanswered questions. */
+function restoredMessages(conversation: LumiConversation): LumiConversationMessage[] {
+  return conversation.messages.map((message) => {
+    const restored = newMessage(message.role, message.content);
+    if (message.role === "user" && message.status === "failed") restored.failed = true;
+    if (message.role === "assistant" && message.proposal) {
+      const { status, expires_at: _expiresAt, ...card } = message.proposal;
+      restored.proposal = { ...card, type: "action_proposal", tools_used: [], confirmation: null };
+      restored.storedStatus = status;
+    }
+    return restored;
+  });
 }
 
 function contextualActions(prompt: string, toolsUsed: string[]): string[] {
@@ -124,6 +139,10 @@ export function LumiPage() {
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
   const [sidebarState, setSidebarState] = useState<"loading" | "ready" | "error">("loading");
   const [sidebarError, setSidebarError] = useState("");
+  const [suggestions, setSuggestions] = useState<string[]>(DEFAULT_SUGGESTIONS);
+  const [memoryDraft, setMemoryDraft] = useState<{ category: LumiMemory["category"]; content: string } | null>(null);
+  const [savingMemory, setSavingMemory] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
   const { confirm, confirmDialog } = useConfirm();
   const abortControllerRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -147,6 +166,25 @@ export function LumiPage() {
   }
 
   useEffect(() => { void loadSidebar(); }, []);
+
+  // Questions built from this month's data (attention items, unusual expenses...).
+  useEffect(() => {
+    const month = getCurrentMonthRange();
+    api.getInsights(month.start, month.end)
+      .then((insights) => { if (mountedRef.current) setSuggestions(buildLumiSuggestions(insights)); })
+      .catch(() => undefined);
+  }, []);
+
+  // "Perguntar à Lumi" links pre-fill the question; the user still decides to send it.
+  useEffect(() => {
+    const question = searchParams.get("pergunta");
+    if (!question) return;
+    setInput(question.slice(0, MAX_MESSAGE_LENGTH));
+    const next = new URLSearchParams(searchParams);
+    next.delete("pergunta");
+    setSearchParams(next, { replace: true });
+    window.requestAnimationFrame(() => inputRef.current?.focus());
+  }, []);
 
   useEffect(() => {
     // Re-arm on (re)mount: React StrictMode runs this cleanup once in dev.
@@ -216,6 +254,13 @@ export function LumiPage() {
       if (!mountedRef.current) return;
       const handled = friendlyError(error, message);
       setRequestError(handled);
+      if (handled.retryable) {
+        // Mark the unanswered question, so it can be retried from the conversation.
+        setMessages((current) => {
+          const last = [...current].reverse().find((item) => item.role === "user" && item.content === message);
+          return last ? current.map((item) => (item.id === last.id ? { ...item, failed: true } : item)) : current;
+        });
+      }
       setRateLimitSeconds(handled.retryAfter);
     } finally {
       if (abortControllerRef.current === controller) abortControllerRef.current = null;
@@ -250,7 +295,7 @@ export function LumiPage() {
     try {
       const conversation = await api.getLumiConversation(item.id);
       setConversationId(item.id);
-      setMessages(conversation.messages.map((message) => newMessage(message.role, message.content)));
+      setMessages(restoredMessages(conversation));
       setRequestError(null);
     } catch (error) {
       setRequestError(friendlyError(error, ""));
@@ -297,7 +342,64 @@ export function LumiPage() {
 
   function retryFailedMessage() {
     if (!requestError || !requestError.retryable || rateLimitSeconds > 0) return;
+    setMessages((current) => current.map((item) => (item.failed && item.content === requestError.failedMessage ? { ...item, failed: false } : item)));
     void sendMessage(requestError.failedMessage, false);
+  }
+
+  function retryMessage(message: LumiConversationMessage) {
+    if (isSending || rateLimitSeconds > 0) return;
+    setMessages((current) => current.map((item) => (item.id === message.id ? { ...item, failed: false } : item)));
+    void sendMessage(message.content, false);
+  }
+
+  async function saveMemory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!memoryDraft?.content.trim()) return;
+    setSavingMemory(true);
+    setSidebarError("");
+    try {
+      const saved = await api.createLumiMemory(memoryDraft.category, memoryDraft.content.trim());
+      setMemories((current) => [saved, ...current.filter((item) => item.id !== saved.id)]);
+      setMemoryDraft(null);
+    } catch (error) {
+      setSidebarError(error instanceof Error ? error.message : "Não foi possível salvar a memória.");
+    } finally {
+      setSavingMemory(false);
+    }
+  }
+
+  async function clearAllHistory() {
+    const ok = await confirm({
+      title: "Apagar todas as conversas",
+      message: <>Apagar as <strong>{conversations.length}</strong> conversas com a Lumi? As memórias continuam salvas. Isso não pode ser desfeito.</>,
+      confirmLabel: "Apagar conversas",
+    });
+    if (!ok) return;
+    setSidebarError("");
+    try {
+      await api.clearLumiHistory();
+      setConversations([]);
+      setConversationId(null);
+      setMessages([]);
+    } catch {
+      setSidebarError("Não foi possível apagar as conversas. Tente novamente.");
+    }
+  }
+
+  async function clearAllMemories() {
+    const ok = await confirm({
+      title: "Apagar todas as memórias",
+      message: <>A Lumi vai esquecer as <strong>{memories.length}</strong> memórias salvas. Isso não pode ser desfeito.</>,
+      confirmLabel: "Apagar memórias",
+    });
+    if (!ok) return;
+    setSidebarError("");
+    try {
+      await api.clearLumiMemories();
+      setMemories([]);
+    } catch {
+      setSidebarError("Não foi possível apagar as memórias. Tente novamente.");
+    }
   }
 
   function applyConfirmation(messageId: string, result: LumiActionConfirmationResponse) {
@@ -360,17 +462,39 @@ export function LumiPage() {
               <IconButton icon={Trash2} label={`Excluir conversa ${conversation.title}`} onClick={() => void removeConversation(conversation)} size={14} tone="danger" />
             </div>
           ))}
-          {memories.length > 0 ? (
-            <div className="lumi-memories-panel">
-              <strong>Memórias salvas</strong>
-              {memories.map((memory) => (
-                <div className="lumi-memory-row" key={memory.id}>
-                  <span title={memory.content}>{memory.content}</span>
-                  <IconButton icon={Trash2} label={`Excluir memória: ${memory.content}`} onClick={() => void removeMemory(memory)} size={14} tone="danger" />
-                </div>
-              ))}
-            </div>
+          {conversations.length > 1 ? (
+            <button className="text-button lumi-clear-all" onClick={() => void clearAllHistory()} type="button">Apagar todas as conversas</button>
           ) : null}
+          <div className="lumi-memories-panel">
+            <div className="lumi-conversations-heading">
+              <strong>Memórias salvas</strong>
+              <IconButton icon={BookmarkPlus} label="Salvar uma memória" onClick={() => setMemoryDraft((current) => (current ? null : { category: "preference", content: "" }))} size={16} />
+            </div>
+            {memoryDraft ? (
+              <form className="lumi-memory-form" onSubmit={saveMemory}>
+                <select aria-label="Tipo de memória" onChange={(event) => setMemoryDraft({ ...memoryDraft, category: event.target.value as LumiMemory["category"] })} value={memoryDraft.category}>
+                  {MEMORY_CATEGORIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                </select>
+                <textarea aria-label="O que a Lumi deve lembrar" autoFocus maxLength={600} onChange={(event) => setMemoryDraft({ ...memoryDraft, content: event.target.value })} placeholder="Ex.: Prefiro respostas curtas. Estou juntando para uma viagem em julho." rows={3} value={memoryDraft.content} />
+                <div>
+                  <Button disabled={savingMemory || !memoryDraft.content.trim()} size="sm" type="submit">{savingMemory ? "Salvando…" : "Salvar"}</Button>
+                  <Button onClick={() => setMemoryDraft(null)} size="sm" variant="secondary">Cancelar</Button>
+                </div>
+                <small className="field-hint">Nunca salve senhas ou dados bancários. Você pode apagar a qualquer momento.</small>
+              </form>
+            ) : memories.length === 0 && sidebarState === "ready" ? (
+              <p className="lumi-sidebar-empty">Nenhuma memória. Use + para a Lumi lembrar preferências e objetivos.</p>
+            ) : null}
+            {memories.map((memory) => (
+              <div className="lumi-memory-row" key={memory.id}>
+                <span title={memory.content}>{memory.content}</span>
+                <IconButton icon={Trash2} label={`Excluir memória: ${memory.content}`} onClick={() => void removeMemory(memory)} size={14} tone="danger" />
+              </div>
+            ))}
+            {memories.length > 1 ? (
+              <button className="text-button lumi-clear-all" onClick={() => void clearAllMemories()} type="button">Apagar todas as memórias</button>
+            ) : null}
+          </div>
         </aside>
         <div
           aria-live="polite"
@@ -388,9 +512,9 @@ export function LumiPage() {
                 A Lumi consulta gastos, receitas, evolução financeira, maiores despesas, cartões,
                 projeções, recorrências e movimentações fora do padrão.
               </p>
-              <span>As conversas ficam salvas para você. Memórias só são salvas quando você pedir explicitamente.</span>
+              <span>As conversas ficam salvas para você. Memórias só são salvas quando você adiciona uma no painel ao lado.</span>
               <div className="lumi-suggestions" aria-label="Sugestões de perguntas">
-                {SUGGESTIONS.map((suggestion) => (
+                {suggestions.map((suggestion) => (
                   <button
                     disabled={isSending || rateLimitSeconds > 0}
                     key={suggestion}
@@ -410,6 +534,8 @@ export function LumiPage() {
                 onCancelProposal={(messageId, confirmationId) => void handleProposalOperation(messageId, confirmationId, "cancel")}
                 onConfirmProposal={(messageId, confirmationId) => void handleProposalOperation(messageId, confirmationId, "confirm")}
                 onQuickAction={(prompt) => void sendMessage(prompt)}
+                onRetry={retryMessage}
+                retryDisabled={isSending || rateLimitSeconds > 0}
               />
             ))
           )}

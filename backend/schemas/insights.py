@@ -178,3 +178,16 @@ class FinancialInsights(BaseModel):
     monthly_projection: MonthlyProjection
     card_commitment: CardCommitmentSummary
     attention: list[AttentionItem]
+
+
+class EvolutionPoint(BaseModel):
+    month: str
+    income: float
+    expenses: float
+    result: float
+    partial: bool
+
+
+class MonthlyEvolution(BaseModel):
+    months: int
+    points: list[EvolutionPoint]

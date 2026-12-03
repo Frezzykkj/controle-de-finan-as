@@ -3,7 +3,11 @@ import os
 from sqlalchemy.exc import IntegrityError
 
 from repositories.open_finance_connection_repo import (
+    atualizar_estado_conexao,
+    buscar_conexao_do_usuario,
     criar_ou_obter_conexao_bancaria,
+    definir_categoria_transacao_bancaria,
+    desconectar_conexao,
     listar_conexoes_bancarias,
 )
 from repositories.open_finance_link_repo import (
@@ -21,6 +25,7 @@ from repositories.open_finance_sync_repo import (
 )
 from services.open_finance_provider import (
     OpenFinanceConfigurationError,
+    OpenFinanceItemNotFoundError,
     OpenFinanceProvider,
     OpenFinanceProviderError,
     get_open_finance_provider,
@@ -40,7 +45,27 @@ class OpenFinanceOwnershipError(RuntimeError):
 
 
 class OpenFinanceItemStateError(RuntimeError):
-    pass
+    def __init__(self, message: str, detail: str = "erro"):
+        super().__init__(message)
+        self.detail = detail
+
+
+# Pluggy item states the user can act on -> (status_detalhe, message).
+ITEM_ATTENTION_STATES = {
+    "LOGIN_ERROR": ("aguardando_login", "O banco pediu um novo login. Use Reconectar para entrar de novo."),
+    "WAITING_USER_INPUT": ("aguardando_usuario", "O banco está esperando uma confirmação sua (por exemplo, um código). Use Reconectar."),
+    "OUTDATED": ("desatualizada", "A conexão está desatualizada. Use Reconectar para renovar o acesso."),
+    "UPDATING": ("atualizando", "O banco está atualizando os dados. Tente de novo em alguns minutos."),
+    "CREATING": ("atualizando", "A conexão ainda está sendo criada. Tente de novo em alguns minutos."),
+}
+
+
+def _item_state_error(item, generic: str) -> OpenFinanceItemStateError:
+    for key in (str(item.execution_status).upper(), str(item.status).upper()):
+        if key in ITEM_ATTENTION_STATES:
+            detail, message = ITEM_ATTENTION_STATES[key]
+            return OpenFinanceItemStateError(message, detail)
+    return OpenFinanceItemStateError(generic, "erro")
 
 
 class OpenFinanceConnectionNotFoundError(RuntimeError):
@@ -81,20 +106,38 @@ def _formatar_conexao(row: tuple) -> dict:
         "desconectada_em": str(row[12]) if row[12] is not None else None,
         "ultimo_evento_status": str(row[13]) if row[13] is not None else None,
         "ultimo_erro": str(row[14]) if row[14] is not None else None,
+        "status_detalhe": str(row[15]) if len(row) > 15 and row[15] is not None else None,
+        "pode_reconectar": str(row[2]) == PROVIDER_NAME and row[12] is None,
     }
 
 
 def criar_connect_token_service(
     usuario_id: int,
     provider: OpenFinanceProvider | None = None,
+    *,
+    conexao_id: int | None = None,
 ) -> dict[str, str]:
     active_provider = provider or get_open_finance_provider()
-    connect_token = active_provider.create_connect_token(client_user_reference(usuario_id))
-    return {
+    item_id = None
+    if conexao_id is not None:
+        connection = buscar_conexao_do_usuario(conexao_id, usuario_id)
+        if connection is None or str(connection[2]) != PROVIDER_NAME or connection[12] is not None:
+            raise OpenFinanceConnectionNotFoundError("Conexao bancaria nao encontrada.")
+        item_id = str(connection[3])
+    connect_token = (
+        active_provider.create_connect_token(client_user_reference(usuario_id), item_id)
+        if item_id
+        else active_provider.create_connect_token(client_user_reference(usuario_id))
+    )
+    result = {
         "connect_token": connect_token,
         "provider": PROVIDER_NAME,
         "environment": open_finance_environment(),
     }
+    if item_id:
+        # Only for "Reconectar": the widget needs the item to open in update mode.
+        result["item_id"] = item_id
+    return result
 
 
 def concluir_conexao_service(
@@ -110,9 +153,7 @@ def concluir_conexao_service(
             "A conexao informada nao pertence ao usuario autenticado."
         )
     if item.execution_status.upper() not in VALID_ITEM_EXECUTION_STATUSES:
-        raise OpenFinanceItemStateError(
-            "A conexao bancaria ainda nao foi concluida na Pluggy."
-        )
+        raise _item_state_error(item, "A conexao bancaria ainda nao foi concluida na Pluggy.")
 
     row = criar_ou_obter_conexao_bancaria(
         usuario_id=usuario_id,
@@ -155,6 +196,8 @@ def sincronizar_conexao_service(
     usuario_id: int,
     conexao_id: int,
     provider: OpenFinanceProvider | None = None,
+    *,
+    solicitar_dados_novos: bool = False,
 ) -> dict:
     connection = buscar_conexao_para_sincronizacao(conexao_id, usuario_id)
     if connection is None:
@@ -171,9 +214,7 @@ def sincronizar_conexao_service(
                 "A conexao informada nao pertence ao usuario autenticado."
             )
         if item.execution_status.upper() not in VALID_ITEM_EXECUTION_STATUSES:
-            raise OpenFinanceItemStateError(
-                "A conexao bancaria ainda nao esta pronta para sincronizacao."
-            )
+            raise _item_state_error(item, "A conexao bancaria ainda nao esta pronta para sincronizacao.")
 
         accounts = active_provider.list_accounts(item.id)
         snapshot: list[dict] = []
@@ -218,7 +259,14 @@ def sincronizar_conexao_service(
             status_conexao="active",
             contas=snapshot,
         )
+        atualizar_estado_conexao(conexao_id, usuario_id, "active", None)
         detectar_candidatos_conciliacao_service(usuario_id, conexao_id)
+        if solicitar_dados_novos:
+            # Ask the bank for newer data now; it arrives by webhook or the next sync.
+            try:
+                active_provider.update_item(item.id)
+            except Exception:  # noqa: BLE001 - the pull above already succeeded
+                pass
         return {"conexao_id": conexao_id, **result}
     except OpenFinanceProviderError as exc:
         _registrar_falha_segura(evento_id, usuario_id, "provider_error", str(exc))
@@ -233,6 +281,12 @@ def sincronizar_conexao_service(
         raise
     except OpenFinanceItemStateError as exc:
         _registrar_falha_segura(evento_id, usuario_id, "item_not_ready", str(exc))
+        try:
+            atualizar_estado_conexao(
+                conexao_id, usuario_id, "active" if exc.detail == "atualizando" else "error", exc.detail,
+            )
+        except Exception:  # noqa: BLE001
+            pass
         raise
     except Exception:
         _registrar_falha_segura(
@@ -351,3 +405,50 @@ def criar_conta_nivra_da_externa_service(
         "conta_nivra_id": conta_nivra_id,
         "conta_nivra_nome": account_name,
     }
+
+
+def listar_conexoes_com_contas_service(usuario_id: int) -> list[dict]:
+    """Connections with their external accounts in one call (no N+1 from the app)."""
+    result = []
+    for connection in listar_conexoes_service(usuario_id):
+        accounts = []
+        if connection["desconectada_em"] is None:
+            try:
+                accounts = listar_contas_externas_service(usuario_id, connection["id"])
+            except OpenFinanceConnectionNotFoundError:
+                accounts = []
+        result.append({**connection, "contas": accounts})
+    return result
+
+
+def desconectar_conexao_service(
+    usuario_id: int,
+    conexao_id: int,
+    *,
+    apagar_dados: bool,
+    provider: OpenFinanceProvider | None = None,
+) -> dict:
+    connection = buscar_conexao_do_usuario(conexao_id, usuario_id)
+    if connection is None:
+        raise OpenFinanceConnectionNotFoundError("Conexao bancaria nao encontrada.")
+    if str(connection[2]) == PROVIDER_NAME and connection[12] is None:
+        active_provider = provider or get_open_finance_provider()
+        try:
+            active_provider.delete_item(str(connection[3]))
+        except OpenFinanceItemNotFoundError:
+            pass  # already gone at the provider: finish locally
+    if not desconectar_conexao(conexao_id, usuario_id, apagar_dados=apagar_dados):
+        raise OpenFinanceConnectionNotFoundError("Conexao bancaria nao encontrada.")
+    return {"conexao_id": conexao_id, "dados_apagados": apagar_dados}
+
+
+def recategorizar_transacao_bancaria_service(usuario_id: int, transacao_bancaria_id: int, categoria_id: int | None) -> dict:
+    if not definir_categoria_transacao_bancaria(transacao_bancaria_id, usuario_id, categoria_id):
+        raise OpenFinanceConnectionNotFoundError("Transacao bancaria ou categoria nao encontrada.")
+    try:
+        from services.transacao_service import best_effort_evaluate_spending
+
+        best_effort_evaluate_spending(usuario_id)
+    except Exception:  # noqa: BLE001
+        pass
+    return {"transacao_bancaria_id": transacao_bancaria_id, "categoria_id": categoria_id}

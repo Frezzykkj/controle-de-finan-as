@@ -110,6 +110,7 @@ def _formatar_transacao(transacao: tuple) -> dict:
         parcelamento_id,
         numero_parcela,
         quantidade_parcelas,
+        recorrencia_id,
     ) = transacao
     return {
         "id": transacao_id,
@@ -136,6 +137,8 @@ def _formatar_transacao(transacao: tuple) -> dict:
         "parcelamento_id": parcelamento_id,
         "numero_parcela": numero_parcela,
         "quantidade_parcelas": quantidade_parcelas,
+        "recorrencia_id": recorrencia_id,
+        "transacao_bancaria_id": transacao_bancaria_id,
     }
 
 
@@ -179,6 +182,9 @@ def _formatar_transacao_bancaria(
         transacao_nivra_id,
         instituicao_nome,
         ultima_sincronizacao_em,
+        categoria_usuario_id,
+        categoria_usuario_nome,
+        categoria_usuario_chave,
     ) = transacao
     metadata = _metadata(metadata_raw)
     categoria_chave = _categoria_externa(metadata)
@@ -186,10 +192,27 @@ def _formatar_transacao_bancaria(
         categoria_chave,
         categorias.get("other", (None, "Outros")),
     )
+    neutra = is_provider_neutral_movement(
+        "pluggy",
+        metadata.get("category_id"),
+        metadata.get("category_name"),
+    ) or metadata.get("neutral") is True
+    # Imported refunds ("estorno"/"reembolso") reduce spending instead of being
+    # income: they become a negative expense, so every total nets them out.
+    estorno = metadata.get("abate_gasto") is True and str(direcao) == "entrada"
+    tipo = "saida" if estorno else str(direcao)
+    valor_exibido = -abs(float(valor)) if estorno else float(valor)
+    if categoria_usuario_id is not None:
+        # The user's choice wins over the bank's category everywhere (history,
+        # insights, budgets, Lumi); a transfer category keeps it out of totals.
+        categoria_id, categoria_nome = int(categoria_usuario_id), str(categoria_usuario_nome)
+        categoria_chave = str(categoria_usuario_chave) if categoria_usuario_chave else "user_choice"
+        neutra = categoria_chave == "transfers"
     return {
         "id": int(transacao_id),
-        "valor": float(valor),
-        "tipo": str(direcao),
+        "valor": valor_exibido,
+        "tipo": tipo,
+        "estorno": estorno,
         "categoria_id": categoria_id,
         "categoria": categoria_nome,
         "comentario": str(descricao),
@@ -203,11 +226,8 @@ def _formatar_transacao_bancaria(
             int(transacao_nivra_id) if transacao_nivra_id is not None else None
         ),
         "conciliada_com_banco": False,
-        "neutra": is_provider_neutral_movement(
-            "pluggy",
-            metadata.get("category_id"),
-            metadata.get("category_name"),
-        ),
+        "neutra": neutra,
+        "categoria_ajustada": categoria_usuario_id is not None,
         "instituicao_nome": str(instituicao_nome),
         "ultima_sincronizacao_em": (
             str(ultima_sincronizacao_em)

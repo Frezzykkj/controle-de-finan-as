@@ -28,6 +28,21 @@ export function AppLayout() {
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const verificationRequestInFlight = useRef(false);
 
+  // Recurring transactions: create this period's occurrences once per day and session.
+  // Idempotent on the server; failures are silent (the next visit retries).
+  useEffect(() => {
+    if (!user) return;
+    const key = `nivra:recurrences-materialized:${user.id}`;
+    const today = new Date().toDateString();
+    try {
+      if (window.sessionStorage.getItem(key) === today) return;
+      window.sessionStorage.setItem(key, today);
+    } catch {
+      // Storage blocked: still run once for this mount.
+    }
+    void api.materializeRecurrences().catch(() => undefined);
+  }, [user?.id]);
+
   useEffect(() => {
     if (cooldownSeconds <= 0) return;
     const timer = window.setTimeout(

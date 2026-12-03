@@ -23,21 +23,61 @@ LUMI_TOOL_CATALOG = {
         "model_enabled": True,
     },
     "find_transactions": {
-        "description": "Localiza transações manuais do usuário autenticado para possível edição, sem executar alterações.",
+        "description": "Localiza transações manuais do usuário autenticado para possível edição, sem executar alterações. Retorna o id de cada candidata.",
         "required": [],
         "read_only": True,
         "model_enabled": False,
+        "action_tool": True,
+    },
+    "draft_transaction_proposal": {
+        "description": (
+            "Prepara uma PROPOSTA de lançamento ou edição para o usuário revisar e confirmar. "
+            "Não registra nada: a Nivra mostra um cartão e só executa se o usuário confirmar. "
+            "Use quando o usuário pedir para registrar uma despesa/receita ou alterar uma transação."
+        ),
+        "required": ["acao"],
+        "read_only": True,
+        "model_enabled": False,
+        "action_tool": True,
     },
 }
+
+DRAFT_ARGUMENTS = {"acao", "valor", "descricao", "categoria", "conta", "data", "transacao_id"}
 
 
 class LumiToolValidationError(ValueError):
     pass
 
 
-def listar_definicoes_tools_lumi() -> list[dict]:
-    """Expõe ao provider apenas tools explicitamente liberadas e somente leitura."""
-    return [
+def _draft_definition() -> dict:
+    return {
+        "type": "function",
+        "name": "draft_transaction_proposal",
+        "description": LUMI_TOOL_CATALOG["draft_transaction_proposal"]["description"],
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "acao": {"type": "string", "enum": ["criar_despesa", "criar_receita", "editar"]},
+                "valor": {"type": "string", "description": "Valor positivo com ponto decimal, ex.: 50.00.", "pattern": r"^\d+(?:\.\d{1,2})?$"},
+                "descricao": {"type": "string", "description": "Descrição curta, ex.: Mercado."},
+                "categoria": {"type": "string", "description": "Nome de uma categoria do usuário."},
+                "conta": {"type": "string", "description": "Nome de uma conta do usuário; omita para usar a principal."},
+                "data": {"type": "string", "description": "YYYY-MM-DD; calcule 'ontem'/'hoje' a partir da data atual do sistema.", "pattern": r"^\d{4}-\d{2}-\d{2}$"},
+                "transacao_id": {"type": "string", "description": "Somente para editar: id retornado por find_transactions.", "pattern": r"^\d{1,12}$"},
+            },
+            "required": ["acao"],
+            "additionalProperties": False,
+        },
+    }
+
+
+def listar_definicoes_tools_lumi(*, include_actions: bool = False) -> list[dict]:
+    """Expõe ao provider apenas tools liberadas; as de ação só quando as propostas estão ligadas.
+
+    Nenhuma tool executa mudança financeira: a de proposta só prepara um cartão
+    que o usuário precisa confirmar explicitamente.
+    """
+    definitions = [
         ({
             "type": "function",
             "name": tool_name,
@@ -78,8 +118,13 @@ def listar_definicoes_tools_lumi() -> list[dict]:
             "strict": True,
         })
         for tool_name, definition in LUMI_TOOL_CATALOG.items()
-        if definition["read_only"] and definition["model_enabled"]
+        if tool_name != "draft_transaction_proposal" and definition["read_only"] and (
+            definition["model_enabled"] or (include_actions and definition.get("action_tool"))
+        )
     ]
+    if include_actions:
+        definitions.append(_draft_definition())
+    return definitions
 
 
 def validar_argumentos_lumi_tool(tool_name: str, arguments: object) -> dict[str, str]:
@@ -88,6 +133,20 @@ def validar_argumentos_lumi_tool(tool_name: str, arguments: object) -> dict[str,
         raise LumiToolValidationError("Ferramenta da Lumi não permitida.")
     if not isinstance(arguments, dict):
         raise LumiToolValidationError("Argumentos da ferramenta devem ser um objeto JSON.")
+    if tool_name == "draft_transaction_proposal":
+        if set(arguments) - DRAFT_ARGUMENTS:
+            raise LumiToolValidationError("Argumentos da ferramenta inválidos.")
+        result = {key: str(value).strip()[:255] for key, value in arguments.items() if value not in (None, "")}
+        if result.get("acao") not in {"criar_despesa", "criar_receita", "editar"}:
+            raise LumiToolValidationError("Ação da proposta inválida.")
+        if "data" in result:
+            try:
+                result["data"] = date.fromisoformat(result["data"]).isoformat()
+            except ValueError as exc:
+                raise LumiToolValidationError("Data da proposta inválida.") from exc
+        if "transacao_id" in result and not result["transacao_id"].isdigit():
+            raise LumiToolValidationError("Transação da proposta inválida.")
+        return result
     if tool_name == "find_transactions":
         allowed = {"descricao", "valor", "data", "tipo"}
         if set(arguments) - allowed:

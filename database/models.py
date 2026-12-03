@@ -141,10 +141,22 @@ lumi_messages = Table(
     Column("content", Text, nullable=False),
     Column("status", String(16), nullable=False, server_default="completed"),
     Column("criada_em", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("proposta", JSON().with_variant(JSONB, "postgresql")),
     CheckConstraint("role IN ('user', 'assistant')", name="ck_lumi_messages_role"),
     CheckConstraint("status IN ('completed', 'failed')", name="ck_lumi_messages_status"),
 )
 Index("ix_lumi_messages_conversation_created", lumi_messages.c.conversation_id, lumi_messages.c.criada_em, lumi_messages.c.id)
+
+lumi_uso_diario = Table(
+    "lumi_uso_diario", metadata,
+    Column("usuario_id", ForeignKey("usuarios.id", ondelete="CASCADE"), nullable=False),
+    Column("dia", Date, nullable=False),
+    Column("tokens_entrada", Integer, nullable=False, server_default="0"),
+    Column("tokens_saida", Integer, nullable=False, server_default="0"),
+    Column("mensagens", Integer, nullable=False, server_default="0"),
+    PrimaryKeyConstraint("usuario_id", "dia", name="pk_lumi_uso_diario"),
+    CheckConstraint("tokens_entrada >= 0 AND tokens_saida >= 0 AND mensagens >= 0", name="ck_lumi_uso_diario_positivo"),
+)
 
 lumi_memories = Table(
     "lumi_memories", metadata,
@@ -404,6 +416,30 @@ parcelamentos = Table(
 )
 Index("ix_parcelamentos_usuario_data", parcelamentos.c.usuario_id, parcelamentos.c.data_inicial)
 
+recorrencias = Table(
+    "recorrencias", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("usuario_id", ForeignKey("usuarios.id", ondelete="CASCADE"), nullable=False),
+    Column("tipo", String(10), nullable=False),
+    Column("valor", money, nullable=False),
+    Column("categoria_id", ForeignKey("categorias.id")),
+    Column("conta_id", ForeignKey("contas.id"), nullable=False),
+    Column("descricao", Text, nullable=False),
+    Column("dia_do_mes", SmallInteger, nullable=False),
+    Column("data_inicio", Date, nullable=False),
+    Column("data_fim", Date),
+    Column("ativa", Boolean, nullable=False, server_default=true()),
+    Column("gerada_ate", Date, nullable=False),
+    Column("criado_em", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("atualizado_em", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    UniqueConstraint("id", "usuario_id", name="uq_recorrencias_id_usuario"),
+    CheckConstraint("valor > 0", name="ck_recorrencias_valor_positivo"),
+    CheckConstraint("tipo IN ('entrada', 'saida')", name="ck_recorrencias_tipo"),
+    CheckConstraint("dia_do_mes BETWEEN 1 AND 31", name="ck_recorrencias_dia"),
+    CheckConstraint("data_fim IS NULL OR data_fim >= data_inicio", name="ck_recorrencias_periodo"),
+)
+Index("ix_recorrencias_usuario_ativa", recorrencias.c.usuario_id, recorrencias.c.ativa)
+
 transacoes = Table(
     "transacoes", metadata,
     Column("id", Integer, primary_key=True),
@@ -416,11 +452,32 @@ transacoes = Table(
     Column("usuario_id", ForeignKey("usuarios.id"), nullable=False),
     Column("parcelamento_id", Integer),
     Column("numero_parcela", Integer),
+    Column("recorrencia_id", Integer),
+    Column("data_ocorrencia", Date),
+    Column("recorrencia_ajustada", Boolean, nullable=False, server_default=false()),
     ForeignKeyConstraint(
         ["parcelamento_id", "usuario_id"],
         ["parcelamentos.id", "parcelamentos.usuario_id"],
         name="fk_transacoes_parcelamento_usuario",
         ondelete="RESTRICT",
+    ),
+    ForeignKeyConstraint(
+        ["recorrencia_id", "usuario_id"],
+        ["recorrencias.id", "recorrencias.usuario_id"],
+        name="fk_transacoes_recorrencia_usuario",
+        ondelete="RESTRICT",
+    ),
+    UniqueConstraint(
+        "recorrencia_id", "data_ocorrencia", name="uq_transacoes_recorrencia_ocorrencia"
+    ),
+    CheckConstraint(
+        "(recorrencia_id IS NULL AND data_ocorrencia IS NULL) OR "
+        "(recorrencia_id IS NOT NULL AND data_ocorrencia IS NOT NULL)",
+        name="ck_transacoes_recorrencia_completa",
+    ),
+    CheckConstraint(
+        "parcelamento_id IS NULL OR recorrencia_id IS NULL",
+        name="ck_transacoes_origem_unica",
     ),
     UniqueConstraint(
         "parcelamento_id", "numero_parcela", name="uq_transacoes_parcelamento_numero"
@@ -441,6 +498,7 @@ Index("ix_transacoes_usuario_data", transacoes.c.usuario_id, transacoes.c.data)
 Index("ix_transacoes_conta", transacoes.c.conta_id)
 Index("ix_transacoes_categoria", transacoes.c.categoria_id)
 Index("ix_transacoes_parcelamento", transacoes.c.parcelamento_id)
+Index("ix_transacoes_recorrencia", transacoes.c.recorrencia_id)
 
 transferencias = Table(
     "transferencias", metadata,
@@ -617,8 +675,9 @@ conexoes_bancarias = Table(
     Column("atualizada_em", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("ultima_sincronizacao_em", DateTime(timezone=True)),
     Column("desconectada_em", DateTime(timezone=True)),
+    Column("status_detalhe", String(40)),
     UniqueConstraint("provider", "external_item_id", name="uq_conexoes_provider_item"),
-    CheckConstraint("ambiente IN ('sandbox', 'production')", name="ck_conexoes_ambiente"),
+    CheckConstraint("ambiente IN ('sandbox', 'production', 'local')", name="ck_conexoes_ambiente"),
 )
 Index("ix_conexoes_usuario_status", conexoes_bancarias.c.usuario_id, conexoes_bancarias.c.status)
 
@@ -654,6 +713,7 @@ transacoes_bancarias = Table(
     Column("transacao_nivra_id", ForeignKey("transacoes.id", ondelete="SET NULL")),
     Column("removida_em", DateTime(timezone=True)),
     Column("metadata_provider", JSON().with_variant(JSONB, "postgresql")),
+    Column("categoria_id_usuario", ForeignKey("categorias.id", ondelete="SET NULL", name="fk_transacoes_bancarias_categoria_usuario")),
     Column("criada_em", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("atualizada_em", DateTime(timezone=True), nullable=False, server_default=func.now()),
     UniqueConstraint(

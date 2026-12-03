@@ -307,3 +307,35 @@ def marcar_possiveis_correspondencias(usuario_id: int, correspondencias: list[tu
             "motivos": ["mesma_conta", "mesmo_valor", "mesma_direcao", "data_proxima"],
         }]) > 0)
     return total
+
+
+def desfazer_correspondencia(bank_id: int, usuario_id: int) -> bool:
+    conn = get_connection()
+    try:
+        conn.lock_row("transacoes_bancarias", "id", bank_id)
+        owned = conn.execute("""
+            SELECT tb.id FROM transacoes_bancarias tb
+            JOIN contas_bancarias_externas ce ON ce.id = tb.conta_bancaria_externa_id
+            JOIN conexoes_bancarias cb ON cb.id = ce.conexao_id
+            WHERE tb.id = ? AND cb.usuario_id = ? AND tb.status_conciliacao = 'conciliada'
+        """, (bank_id, usuario_id)).fetchone()
+        if owned is None:
+            conn.rollback()
+            return False
+        conn.execute("""
+            UPDATE correspondencias_conciliacao SET status = 'rejeitada',
+                decidida_em = CURRENT_TIMESTAMP, atualizada_em = CURRENT_TIMESTAMP
+            WHERE transacao_bancaria_id = ? AND usuario_id = ? AND status = 'confirmada'
+        """, (bank_id, usuario_id))
+        conn.execute("""
+            UPDATE transacoes_bancarias SET status_conciliacao = 'ignorada',
+                transacao_nivra_id = NULL, atualizada_em = CURRENT_TIMESTAMP
+            WHERE id = ?
+        """, (bank_id,))
+        conn.commit()
+        return True
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
