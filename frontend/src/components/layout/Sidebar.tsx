@@ -2,8 +2,8 @@ import { LogOut, Moon, Sun } from "lucide-react";
 import { Link, NavLink } from "react-router-dom";
 
 import { useAuth, useTheme } from "../../app/providers";
-import { primaryNavigation, productIcon as ProductIcon, secondaryNavigation } from "./navigation";
-import { AlphaBadge } from "./AlphaBadge";
+import { primaryNavigation, productIcon as ProductIcon, secondaryNavigation, visibleItems } from "./navigation";
+import { useLumiAvailability } from "../assistant/useLumiAvailability";
 import { NotificationBell } from "../notifications/NotificationCenter";
 
 function NavigationLink({ item }: { item: (typeof primaryNavigation)[number] }) {
@@ -23,6 +23,7 @@ function NavigationLink({ item }: { item: (typeof primaryNavigation)[number] }) 
 export function Sidebar() {
   const { logout, user } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const lumi = useLumiAvailability();
 
   return (
     <aside className="desktop-sidebar">
@@ -34,12 +35,11 @@ export function Sidebar() {
           <strong>Nivra</strong>
           <small>Seu dinheiro, mais claro</small>
         </span>
-        <AlphaBadge />
       </div>
 
       <nav aria-label="Navegação principal" className="sidebar-navigation">
         <p className="navigation-label">Menu</p>
-        {primaryNavigation.map((item) => (
+        {visibleItems(primaryNavigation, lumi.status === "enabled").map((item) => (
           <NavigationLink item={item} key={item.path} />
         ))}
       </nav>

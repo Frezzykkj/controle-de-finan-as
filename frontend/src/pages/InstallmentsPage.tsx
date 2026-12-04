@@ -9,11 +9,13 @@ import { Feedback } from "../components/ui/Feedback";
 import { PageHeader } from "../components/ui/PageHeader";
 import { api } from "../services/api";
 import type { Account, Category } from "../types";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 /** The transaction form opens with "Parcelado" already selected. */
 const NEW_INSTALLMENT_HREF = "/transactions?new=1&forma=parcelado#new-transaction";
 
 export function InstallmentsPage() {
+  usePageTitle("Parcelamentos");
   const [searchParams, setSearchParams] = useSearchParams();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);

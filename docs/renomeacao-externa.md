@@ -10,7 +10,7 @@ Este documento registra o estado dos nomes públicos e os cuidados necessários 
 | Vercel | `controle-de-financas` | projeto `nivra` — concluído |
 | Neon | `nivra-db` | manter `nivra-db` |
 
-O domínio de produção confirmado na Vercel é `nivra-finance.vercel.app`.
+Desde a versão 1.0 o endereço principal é `nivrafinancas.vercel.app`. O antigo, `nivra-finance.vercel.app`, continua ligado ao projeto e redireciona (308) para o novo pelo `vercel.json`.
 
 ## Remote do GitHub
 

@@ -4,7 +4,7 @@ Este guia permite testar a demonstração de Open Finance da Nivra sem dados ban
 
 ## Antes de começar
 
-- Crie a sua própria conta na Nivra em [nivra-finance.vercel.app](https://nivra-finance.vercel.app).
+- Crie a sua própria conta na Nivra em [nivrafinancas.vercel.app](https://nivrafinancas.vercel.app).
 - A demonstração usa somente o ambiente **Sandbox** da Pluggy.
 - Nunca informe senhas, dados ou credenciais de um banco real.
 

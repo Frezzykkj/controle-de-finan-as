@@ -2,16 +2,22 @@ import os
 import secrets
 from typing import Annotated
 
+import logging
+from datetime import date
+
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
 from sqlalchemy.exc import IntegrityError
 
 from backend.dependencies.auth import CurrentUser, CurrentUserCsrf
 from backend.schemas.auth import (
-    CsrfResponse, EmailRequest, LoginRequest, MessageResponse, PasswordChangeRequest,
+    AccountDeleteRequest, CsrfResponse, EmailRequest, ProfileUpdateRequest, LoginRequest, MessageResponse, PasswordChangeRequest,
     PasswordResetRequest, RegisterRequest, RegisterResponse, TimezoneUpdateRequest,
     TokenRequest, UserResponse,
 )
 from services.auth_service import alterar_senha_service, login, registrar
+from services.conta_usuario_service import AccountDeletionError, atualizar_nome_service, excluir_conta_service
+from services.email_service import enviar_confirmacao_exclusao_conta
+from services.exportacao_dados_service import exportar_dados_service
 from services.civil_date import user_timezone, valid_timezone
 from repositories.usuario_repo import atualizar_fuso_horario
 from services.auth_token_service import (
@@ -28,6 +34,7 @@ from services.session_service import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+logger = logging.getLogger("nivra.account")
 
 LOGIN_ACCOUNT_FAILURE_LIMIT = 25
 REGISTER_CONFLICT_LIMIT = 3
@@ -230,6 +237,57 @@ def update_timezone(payload: TimezoneUpdateRequest, current_user: CurrentUserCsr
         tipo_perfil=current_user.tipo_perfil, email_verificado=current_user.email_verificado,
         email_verificado_em=current_user.email_verificado_em, fuso_horario=zona,
     )
+
+
+@router.patch("/profile", response_model=UserResponse)
+def update_profile(payload: ProfileUpdateRequest, current_user: CurrentUserCsrf) -> UserResponse:
+    try:
+        nome = atualizar_nome_service(current_user.id, payload.usuario)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return UserResponse(
+        id=current_user.id, usuario=nome, email=current_user.email,
+        tipo_perfil=current_user.tipo_perfil, email_verificado=current_user.email_verificado,
+        email_verificado_em=current_user.email_verificado_em, fuso_horario=user_timezone(current_user.id),
+    )
+
+
+@router.get("/export", response_class=Response)
+def export_my_data(current_user: CurrentUser) -> Response:
+    try:
+        consumir_limite("data_export", hash_rate_subject("data-export", str(current_user.id)), 5, 3600)
+    except RateLimitExceeded as exc:
+        raise HTTPException(
+            status_code=429, detail="Muitas exportações em pouco tempo. Tente novamente mais tarde.",
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+    return Response(
+        content=exportar_dados_service(current_user.id),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="nivra-meus-dados-{date.today().isoformat()}.zip"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.delete("/account", status_code=204)
+def delete_my_account(payload: AccountDeleteRequest, request: Request, response: Response, current_user: CurrentUserCsrf) -> None:
+    key = _rate_key(request, "delete-account", str(current_user.id))
+    try:
+        verificar_limite("delete_account_failure", key, 5, 900)
+    except RateLimitExceeded as exc:
+        _raise_rate_limit(exc)
+    try:
+        email = excluir_conta_service(current_user.id, payload.senha, payload.confirmacao)
+    except AccountDeletionError as exc:
+        registrar_falha("delete_account_failure", key)
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _clear_session_cookies(response)
+    try:
+        enviar_confirmacao_exclusao_conta(email)
+    except Exception:  # noqa: BLE001 - the account is already gone; the receipt is a courtesy
+        logger.warning("account_deletion_receipt_not_sent")
 
 
 @router.post("/logout", status_code=204)

@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 
 import { useAuth } from "../../app/providers";
-import { mobileMoreFinanceNavigation, mobileMoreSettingsNavigation, mobileNavigation } from "./navigation";
+import { mobileMoreFinanceNavigation, mobileMoreSettingsNavigation, mobileNavigation, visibleItems } from "./navigation";
+import { useLumiAvailability } from "../assistant/useLumiAvailability";
 
 function matchesLocation(path: string, pathname: string, hash: string) {
   const [basePath, anchor] = path.split("#");
@@ -15,10 +16,12 @@ export function MobileNavigation() {
   const { logout, user } = useAuth();
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
+  const lumi = useLumiAvailability();
+  const financeItems = visibleItems(mobileMoreFinanceNavigation, lumi.status === "enabled");
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
-  const moreIsActive = [...mobileMoreFinanceNavigation, ...mobileMoreSettingsNavigation]
+  const moreIsActive = [...financeItems, ...mobileMoreSettingsNavigation]
     .some((item) => matchesLocation(item.path, location.pathname, location.hash));
 
   useEffect(() => {
@@ -72,7 +75,7 @@ export function MobileNavigation() {
 
             <nav aria-label="Finanças" className="mobile-more-group">
               <span className="navigation-label">Finanças</span>
-              {mobileMoreFinanceNavigation.map((item) => {
+              {financeItems.map((item) => {
                 const Icon = item.icon;
                 return (
                   <NavLink className={`mobile-more-link${matchesLocation(item.path, location.pathname, location.hash) ? " is-active" : ""}`} key={item.path} onClick={() => setMoreOpen(false)} to={item.path}>

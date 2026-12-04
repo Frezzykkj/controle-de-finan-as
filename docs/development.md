@@ -125,14 +125,14 @@ Configure no ambiente desejado:
 - `API_RATE_LIMIT_ENABLED=true`;
 - `API_READ_RATE_LIMIT=600`, `API_WRITE_RATE_LIMIT=120` e
   `API_RATE_LIMIT_WINDOW_SECONDS=60`, ajustados somente com evidência de carga;
-- `APP_PUBLIC_URL=https://nivra-finance.vercel.app`;
+- `APP_PUBLIC_URL=https://nivrafinancas.vercel.app`;
 - `EMAIL_PROVIDER=resend`;
 - `RESEND_API_KEY` com uma chave criada para o projeto;
 - `EMAIL_FROM` com um remetente de domínio verificado.
 - `PLUGGY_CLIENT_ID` da aplicação Sandbox;
 - `PLUGGY_CLIENT_SECRET` da aplicação Sandbox.
 - `PLUGGY_WEBHOOK_SECRET` com pelo menos 32 caracteres;
-- `PLUGGY_WEBHOOK_URL=https://nivra-finance.vercel.app/api/open-finance/webhooks/pluggy`.
+- `PLUGGY_WEBHOOK_URL=https://nivrafinancas.vercel.app/api/open-finance/webhooks/pluggy`.
 
 As credenciais Pluggy ficam somente no backend e nunca usam o prefixo `VITE_`. O segredo do webhook deve ser igual na Vercel e no header privado cadastrado na Pluggy. Consulte o [guia de ativação do Sandbox](open-finance-sandbox-setup.md) antes do teste publicado.
 

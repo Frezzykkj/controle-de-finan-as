@@ -1,8 +1,43 @@
 # Changelog
 
-Todas as alterações importantes da Nivra serão documentadas neste arquivo. O formato segue os princípios do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/) durante sua evolução pré-1.0.
+Todas as alterações importantes da Nivra serão documentadas neste arquivo. O formato segue os princípios do [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-04
+
+Primeira versão estável, pronta para outras pessoas usarem. Notas completas em
+[docs/releases/v1.0.0.md](docs/releases/v1.0.0.md).
+
+### Versão 1.0 (04/12/2026)
+
+- **Sem "Alpha"**: selos, rodapés e textos de piloto removidos. Versão 1.0.0
+  em `package.json`, `pyproject.toml` e na API, mostrada no rodapé e em Configurações.
+- **Página inicial pública** (`/`) com recursos, passos, privacidade e perguntas
+  frequentes; `/signup` abre direto o cadastro; 404 próprio para visitantes.
+- **Cadastro**: confirmar senha, indicação de força e aceite obrigatório dos
+  Termos e da Política de Privacidade.
+- **LGPD**: excluir a conta (senha + digitar EXCLUIR; apaga tudo, com e-mail de
+  confirmação), baixar todos os dados (ZIP com um CSV por tipo de registro) e
+  página de Ajuda e contato (`SUPPORT_EMAIL`). Termos e Privacidade reescritos.
+- **Configurações**: editar o nome, tema Automático/Claro/Escuro, versão.
+- **Lumi** some do menu para quem não tem acesso (sem página "Em breve").
+- **Conexão bancária ao vivo (Pluggy)** desligada na Vercel por padrão
+  (`OPEN_FINANCE_CONNECT_ENABLED`); importar extrato continua. O widget só é
+  baixado onde a conexão está ligada.
+- **Marca**: ícone, ícone de tela inicial, manifesto, imagem de compartilhamento,
+  título por página, fonte do sistema e tela de carregamento com a marca.
+- **Desempenho**: todas as páginas carregam sob demanda; bibliotecas em
+  pedaços separados (JS inicial de ~460 kB para ~330 kB, ~100 kB comprimido).
+- **Segurança**: Content-Security-Policy e `X-Frame-Options: DENY`; erros de
+  tela são registrados sem dados pessoais (`/api/public/client-errors`) e
+  mostram um código para o suporte; aba antiga recarrega sozinha após uma nova versão.
+- **Operação**: tarefas diárias da Vercel para recorrências e limpeza de
+  notificações (só rodam com as flags e `CRON_SECRET`); a Vercel instala com
+  `constraints.txt`; novo endereço `nivrafinancas.vercel.app`, com o antigo
+  redirecionando.
+- Primeiros passos só no Início, somem quando concluídos; aviso de e-mail pode
+  ser ocultado; textos técnicos trocados por linguagem simples.
 
 ### Saldo pelo extrato e caixinha automática (03/12/2026)
 

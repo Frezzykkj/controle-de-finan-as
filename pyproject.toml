@@ -1,6 +1,6 @@
 [project]
 name = "controle-de-financas"
-version = "0.2.0"
+version = "1.0.0"
 description = "Nivra — controle financeiro inteligente, simples e automatizado."
 requires-python = ">=3.12,<3.13"
 dependencies = [

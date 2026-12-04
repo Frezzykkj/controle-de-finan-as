@@ -7,8 +7,10 @@ import { Button } from "../components/ui/Button";
 import { Feedback } from "../components/ui/Feedback";
 import { PasswordInput } from "../components/ui/PasswordInput";
 import { api } from "../services/api";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 export function ResetPasswordPage() {
+  usePageTitle("Nova senha");
   const token = useMemo(() => {
     return new URLSearchParams(window.location.hash.replace(/^#/, "")).get("token") ?? "";
   }, []);

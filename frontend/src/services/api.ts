@@ -45,6 +45,7 @@ import type {
   TransactionSummary,
   Transfer,
   User,
+  PublicInfo,
 } from "../types";
 import { describeValidationDetail } from "./validationMessages.js";
 
@@ -246,6 +247,15 @@ export const api = {
     params.set("offset", String(offset));
     return request<MovementPage>(`/transactions/page?${params.toString()}`);
   },
+  /** Downloads everything in the account as a ZIP of CSV files (LGPD portability). */
+  exportMyData: async () => {
+    const response = await fetch(`${API_URL}/api/auth/export`, { credentials: "include" });
+    if (!response.ok) {
+      if (response.status === 401) window.dispatchEvent(new Event("nivra:unauthorized"));
+      throw await apiErrorFromResponse(response, "Não foi possível preparar seus dados.");
+    }
+    return response.blob();
+  },
   /** Downloads the filtered transactions as CSV (a file, not JSON). */
   exportMovements: async (filters: MovementQuery = {}) => {
     const response = await fetch(`${API_URL}/api/transactions/export?${movementQueryParams(filters).toString()}`, { credentials: "include" });
@@ -400,6 +410,12 @@ export const api = {
   getEvolution: (months: 6 | 12) => request<MonthlyEvolution>(`/insights/evolution?months=${months}`),
   getInsights: (dataInicio: string, dataFim: string) =>
     request<FinancialInsights>(`/insights?data_inicio=${dataInicio}&data_fim=${dataFim}`),
+  getPublicInfo: () => request<PublicInfo>("/public/info"),
+  reportClientError: (payload: { mensagem: string; rota: string; origem: "boundary" | "window" }) =>
+    request<void>("/public/client-errors", { method: "POST", body: JSON.stringify(payload) }),
+  updateProfile: (usuario: string) => request<User>("/auth/profile", { method: "PATCH", body: JSON.stringify({ usuario }) }),
+  deleteAccount: (senha: string, confirmacao: string) =>
+    request<void>("/auth/account", { method: "DELETE", body: JSON.stringify({ senha, confirmacao }) }),
   getLumiCapabilities: () => request<{ public_enabled: boolean }>("/lumi/capabilities"),
   sendLumiMessage: (message: string, history: LumiHistoryMessage[], signal?: AbortSignal, conversationId?: string) =>
     request<LumiResponse>("/lumi/message", {

@@ -1,6 +1,6 @@
 import { Bookmark, Download, FilterX, Plus, ReceiptText, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { useAuth } from "../app/providers";
 import { MovementForm } from "../components/finance/MovementForm";
@@ -25,6 +25,7 @@ import { formatCurrency, todayISO } from "../utils/formatters";
 import { keyForAttempt } from "../utils/idempotency.js";
 import { EMPTY_FILTERS, filtersFromParams, filtersToParams, hasActiveFilters, normalizeAmount, readSavedFilters, removeSavedFilter, saveFilter } from "../utils/movementFilters.js";
 import type { MovementFilters, OriginFilter, SavedFilter, TypeFilter } from "../utils/movementFilters.js";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 const PAGE_SIZE = 25;
 /** URL keys that are not filters (they open the form) and survive filter changes. */
@@ -94,6 +95,7 @@ function toMovements(transactions: Transaction[], transfers: Transfer[]): Moveme
 }
 
 export function TransactionsPage() {
+  usePageTitle("Transações");
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   // Filters live in the URL (?q, ?tipo, ?conta, ?categoria, ?origem, ?de, ?ate, ?min, ?max; ?periodo=mes on arrival).
@@ -452,7 +454,7 @@ export function TransactionsPage() {
       <section aria-busy={firstLoad} className="summary-grid compact-summary" aria-label="Resumo dos resultados exibidos">
         <Card className="summary-card"><span>Resultado exibido</span>{firstLoad ? <span className="skeleton skeleton-line" /> : <strong className={summary.saldo < 0 ? "amount-expense" : ""}>{formatCurrency(summary.saldo)}</strong>}</Card>
         <Card className="summary-card"><span>Entradas</span>{firstLoad ? <span className="skeleton skeleton-line" /> : <strong className="amount-income">{formatCurrency(summary.entradas)}</strong>}</Card>
-        <Card className="summary-card"><span>Gastos</span>{firstLoad ? <span className="skeleton skeleton-line" /> : <strong className="amount-expense">{formatCurrency(summary.saidas)}</strong>}</Card>
+        <Card className="summary-card"><span>Gastos</span>{firstLoad ? <span className="skeleton skeleton-line" /> : <strong className="amount-expense">{formatCurrency(summary.saidas)}</strong>}<small className="summary-card-note">Compras no cartão ficam em <Link to="/cards">Cartões</Link> e entram no Início.</small></Card>
       </section>
 
       <ReconciliationReview onChanged={load} />
@@ -529,7 +531,7 @@ export function TransactionsPage() {
           ) : loadFailed && !loaded ? null : movements.length === 0 ? (
             <EmptyState
               action={!hasFilters ? <Button onClick={scrollToForm} size="sm"><Plus aria-hidden="true" size={16} />Adicionar transação</Button> : <Button onClick={clearFilters} size="sm" variant="secondary"><FilterX aria-hidden="true" size={16} />Limpar filtros</Button>}
-              description={!hasFilters ? "Suas transações aparecerão aqui. Você pode registrar uma agora ou conectar um banco de demonstração em Contas." : "Ajuste ou limpe os filtros para ver outros resultados."}
+              description={!hasFilters ? "Suas transações aparecerão aqui. Você pode registrar uma agora ou importar o extrato do seu banco em Contas." : "Ajuste ou limpe os filtros para ver outros resultados."}
               icon={ReceiptText}
               title={!hasFilters ? "Nenhuma transação registrada" : "Nenhum resultado encontrado"}
             />

@@ -34,6 +34,7 @@ from backend.routers.lumi import router as lumi_router
 from backend.routers.notifications import router as notifications_router
 from backend.routers.open_finance import router as open_finance_router
 from backend.routers.sales import router as sales_router
+from backend.routers.public import APP_VERSION, router as public_router
 from backend.routers.transactions import router as transactions_router
 from database.connection import check_database_connection, database_target_fingerprint
 
@@ -53,7 +54,7 @@ app = FastAPI(
     redoc_url="/redoc" if _api_docs_enabled else None,
     openapi_url="/openapi.json" if _api_docs_enabled else None,
     title="Nivra API",
-    version="0.1.0",
+    version=APP_VERSION,
     description="API da Nivra, plataforma de controle financeiro pessoal.",
 )
 
@@ -89,6 +90,7 @@ app.include_router(lumi_router, prefix="/api")
 app.include_router(notifications_router, prefix="/api")
 app.include_router(open_finance_router, prefix="/api")
 app.include_router(sales_router, prefix="/api")
+app.include_router(public_router, prefix="/api")
 
 
 @app.get("/api/health", include_in_schema=False)

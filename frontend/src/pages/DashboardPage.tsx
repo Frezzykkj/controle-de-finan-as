@@ -17,6 +17,7 @@ import { api } from "../services/api";
 import type { Account, FinancialInsights, InsightSeverity, ProfitSummary } from "../types";
 import { formatCurrency, formatDate, formatDateTime, formatMonth, getCurrentMonthRange, todayISO } from "../utils/formatters";
 import { monthResult } from "../utils/monthResult.js";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 const frequencyLabels = {
   weekly: "Semanal",
@@ -33,6 +34,7 @@ function greetingFor(hour: number) {
 }
 
 export function DashboardPage() {
+  usePageTitle("Início");
   const { user } = useAuth();
   const lumi = useLumiAvailability();
   const period = useMemo(getCurrentMonthRange, []);
@@ -100,7 +102,7 @@ export function DashboardPage() {
   const balanceCaption = accounts === null
     ? "Não foi possível carregar este valor."
     : accounts.length === 0
-      ? "Adicione uma conta ou conecte um banco de demonstração em Contas."
+      ? "Adicione uma conta e importe o extrato do seu banco em Contas."
       : `Somado entre ${accounts.length} ${accounts.length === 1 ? "conta" : "contas"}${bankAccounts.length ? ` · ${bankAccounts.length} ${bankAccounts.length === 1 ? "saldo bancário" : "saldos bancários"}${latestBankSync ? ` atualizados em ${formatDateTime(latestBankSync)}` : ""}` : ""}`;
 
   return (
@@ -186,7 +188,6 @@ export function DashboardPage() {
         )}
         <p className="attention-note">
           Análises automáticas por regras claras.
-          {lumi.status === "disabled" ? " A Lumi ainda está em preparação." : null}
           {lumi.status === "enabled" ? <> Quer entender melhor? <Link to="/lumi">Pergunte à Lumi</Link>.</> : null}
         </p>
       </Card>
@@ -412,10 +413,10 @@ export function DashboardPage() {
               action={(
                 <div className="empty-state-actions">
                   <Button size="sm" to={NEW_TRANSACTION_HREF}><Plus aria-hidden="true" size={16} />Adicionar transação</Button>
-                  <Button size="sm" to="/accounts" variant="secondary">Conectar banco de demonstração</Button>
+                  <Button size="sm" to="/accounts" variant="secondary">Importar extrato</Button>
                 </div>
               )}
-              description="Adicione sua primeira transação ou conecte um banco de demonstração para começar a acompanhar suas finanças."
+              description="Adicione sua primeira transação ou importe o extrato do seu banco em Contas para começar a acompanhar suas finanças."
               icon={ReceiptText}
               title="Nenhuma transação ainda"
             />

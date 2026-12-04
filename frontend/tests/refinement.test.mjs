@@ -99,7 +99,9 @@ test("Lumi indisponível por erro de rede não é tratada como desativada", () =
   const gate = read("../src/pages/LumiGatePage.tsx");
   assert.match(gate, /status === "error"/);
   assert.match(gate, /onRetry=\{retry\}/);
-  assert.match(read("../src/pages/DashboardPage.tsx"), /lumi\.status === "disabled" \? " A Lumi ainda está em preparação\."/);
+  // Without access, Lumi is simply not offered: no "coming soon" copy anywhere.
+  assert.doesNotMatch(read("../src/pages/DashboardPage.tsx"), /Lumi ainda está em preparação/);
+  assert.match(gate, /status === "disabled"\) return <Navigate replace to="\/dashboard" \/>/);
 });
 
 test("navegação usa o mesmo termo e os mesmos atalhos no desktop e no celular", () => {

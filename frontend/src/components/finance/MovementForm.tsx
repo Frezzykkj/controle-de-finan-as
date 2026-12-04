@@ -159,7 +159,7 @@ export function MovementForm({
             <span>
               <strong>{values.quantidadeParcelas >= 2 ? `${values.quantidadeParcelas} parcelas` : "Informe ao menos 2 parcelas"}</strong>
               {values.valor > 0 && values.quantidadeParcelas >= 2 ? (
-                <small>{hasUnevenInstallments ? `Total ${new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(values.valor)} · os centavos serão distribuídos pelo backend` : `${values.quantidadeParcelas}x de ${new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(installmentCents / 100)} por mês`}</small>
+                <small>{hasUnevenInstallments ? `Total ${new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(values.valor)} · as primeiras parcelas ficam 1 centavo maiores para fechar o total` : `${values.quantidadeParcelas}x de ${new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(installmentCents / 100)} por mês`}</small>
               ) : <small>A primeira parcela usará a data informada abaixo.</small>}
             </span>
           </div>

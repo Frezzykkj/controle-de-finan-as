@@ -3,8 +3,10 @@ import { ArrowLeft, SearchX } from "lucide-react";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { PageHeader } from "../components/ui/PageHeader";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 export function NotFoundPage() {
+  usePageTitle("Página não encontrada");
   return (
     <div className="page-stack">
       <PageHeader eyebrow="Erro 404" title="Página não encontrada" />

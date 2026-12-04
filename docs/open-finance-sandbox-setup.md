@@ -19,7 +19,7 @@ No projeto da Nivra na Vercel, abra **Settings → Environment Variables** e adi
 PLUGGY_CLIENT_ID=<Client ID da aplicação Sandbox>
 PLUGGY_CLIENT_SECRET=<Client Secret da aplicação Sandbox>
 PLUGGY_WEBHOOK_SECRET=<segredo aleatório com pelo menos 32 caracteres>
-PLUGGY_WEBHOOK_URL=https://nivra-finance.vercel.app/api/open-finance/webhooks/pluggy
+PLUGGY_WEBHOOK_URL=https://nivrafinancas.vercel.app/api/open-finance/webhooks/pluggy
 ```
 
 Use o mesmo `PLUGGY_WEBHOOK_SECRET` ao registrar o webhook na Pluggy. Marque os ambientes em que o Sandbox será testado e faça um novo deploy para que a função FastAPI receba as variáveis.
@@ -45,7 +45,7 @@ O header secreto só pode ser configurado pela API da Pluggy. Com as quatro vari
 PLUGGY_CLIENT_ID=<Client ID Sandbox>
 PLUGGY_CLIENT_SECRET=<Client Secret Sandbox>
 PLUGGY_WEBHOOK_SECRET=<o mesmo segredo cadastrado na Vercel>
-PLUGGY_WEBHOOK_URL=https://nivra-finance.vercel.app/api/open-finance/webhooks/pluggy
+PLUGGY_WEBHOOK_URL=https://nivrafinancas.vercel.app/api/open-finance/webhooks/pluggy
 ```
 
 ```powershell
@@ -56,7 +56,7 @@ O utilitário cria o webhook `all` ou atualiza o cadastro existente para a URL i
 
 ## 5. Validar o fluxo publicado
 
-1. Entre em `https://nivra-finance.vercel.app`.
+1. Entre em `https://nivrafinancas.vercel.app`.
 2. Abra **Contas**.
 3. Selecione **Conectar banco**.
 4. Escolha o conector Sandbox/Pluggy Bank.

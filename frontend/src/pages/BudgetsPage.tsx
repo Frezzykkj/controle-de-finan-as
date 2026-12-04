@@ -16,6 +16,7 @@ import { useFlash } from "../components/ui/useFlash";
 import { api } from "../services/api";
 import type { Budget, Category } from "../types";
 import { formatCurrency, todayISO } from "../utils/formatters";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 /** Current month in the user's own timezone (not the browser's UTC offset). */
 function currentPeriod() {
@@ -23,6 +24,7 @@ function currentPeriod() {
 }
 
 export function BudgetsPage() {
+  usePageTitle("Orçamentos");
   const { user } = useAuth();
   const { confirm, confirmDialog } = useConfirm();
   const success = useFlash();

@@ -1,5 +1,5 @@
 import { ArrowRight, ArrowRightLeft, Landmark, Pencil, Plus, Power, Star, WalletCards } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 
@@ -13,8 +13,9 @@ import { IconButton } from "../components/ui/IconButton";
 import { Modal } from "../components/ui/Modal";
 import { PageHeader } from "../components/ui/PageHeader";
 import { useFlash } from "../components/ui/useFlash";
-import { OpenFinanceConnectCard } from "../components/finance/OpenFinanceConnectCard";
 import { StatementImportCard } from "../components/finance/StatementImportCard";
+import { usePageTitle } from "../hooks/usePageTitle";
+import { usePublicInfo } from "../hooks/usePublicInfo";
 import { api } from "../services/api";
 import type { Account, AccountType, Transfer } from "../types";
 import { formatCurrency, formatDate, formatDateTime, todayISO } from "../utils/formatters";
@@ -32,8 +33,13 @@ function errorMessage(err: unknown, fallback: string) {
   return err instanceof Error ? err.message : fallback;
 }
 
+// Live bank connection (and its widget library) only loads where it is enabled.
+const OpenFinanceConnectCard = lazy(() => import("../components/finance/OpenFinanceConnectCard").then((module) => ({ default: module.OpenFinanceConnectCard })));
+
 export function AccountsPage() {
   const { user } = useAuth();
+  const publicInfo = usePublicInfo();
+  usePageTitle("Contas");
   const { confirm, confirmDialog } = useConfirm();
   const success = useFlash();
   const today = todayISO();
@@ -237,14 +243,16 @@ export function AccountsPage() {
         <small>Soma dos saldos atuais das suas contas</small>
       </Card>
 
-      <OpenFinanceConnectCard accounts={accounts} onAccountsChanged={() => load()} />
+      {publicInfo?.conexao_bancaria ? (
+        <Suspense fallback={null}><OpenFinanceConnectCard accounts={accounts} onAccountsChanged={() => load()} /></Suspense>
+      ) : null}
       <StatementImportCard accounts={accounts} onImported={() => load()} />
 
       <section className="account-cards" aria-busy={loading} aria-label="Contas financeiras">
         {loading ? [1, 2].map((item) => <span className="surface-card skeleton account-card-skeleton" key={item} />) : null}
         {!loading && !loadFailed && accounts.length === 0 ? (
           <Card className="accounts-empty-card">
-            <EmptyState description="Adicione uma conta manual no formulário abaixo ou conecte um banco de demonstração acima para começar a acompanhar seu saldo." icon={Landmark} title="Você ainda não possui contas" />
+            <EmptyState description="Adicione uma conta no formulário abaixo e importe o extrato do seu banco para começar a acompanhar seu saldo." icon={Landmark} title="Você ainda não possui contas" />
           </Card>
         ) : null}
         {!loading && accounts.map((account) => (

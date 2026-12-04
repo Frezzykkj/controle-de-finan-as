@@ -12,12 +12,22 @@ import { useTheme } from "../app/providers";
 import { browserTimeZone } from "../utils/formatters";
 
 interface AuthViewProps {
+  initialTab?: "login" | "cadastro";
   onLogin: (user: User, notice?: string) => void;
 }
 
-export function AuthView({ onLogin }: AuthViewProps) {
+/** A plain-language hint; the server still enforces the real rule (12+ characters). */
+export function passwordStrength(password: string): { label: string; tone: "weak" | "ok" | "strong" } | null {
+  if (!password) return null;
+  if (password.length < 12) return { label: `Faltam ${12 - password.length} caracteres`, tone: "weak" };
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((pattern) => pattern.test(password)).length;
+  if (password.length >= 16 || kinds >= 3) return { label: "Senha forte", tone: "strong" };
+  return { label: "Senha boa. Misture letras, números e símbolos para deixá-la mais forte.", tone: "ok" };
+}
+
+export function AuthView({ initialTab = "login", onLogin }: AuthViewProps) {
   const { theme, toggleTheme } = useTheme();
-  const [tab, setTab] = useState<"login" | "cadastro">("login");
+  const [tab, setTab] = useState<"login" | "cadastro">(initialTab);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -26,6 +36,10 @@ export function AuthView({ onLogin }: AuthViewProps) {
   const [name, setName] = useState("");
   const [registerEmail, setRegisterEmail] = useState("");
   const [registerPassword, setRegisterPassword] = useState("");
+  const [registerConfirm, setRegisterConfirm] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const strength = passwordStrength(registerPassword);
+  const confirmMismatch = registerConfirm.length > 0 && registerConfirm !== registerPassword;
 
   function switchTab(next: "login" | "cadastro") {
     setTab(next);
@@ -49,6 +63,14 @@ export function AuthView({ onLogin }: AuthViewProps) {
 
   async function handleRegister(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (registerConfirm !== registerPassword) {
+      setError("As senhas não são iguais. Digite a mesma senha nos dois campos.");
+      return;
+    }
+    if (!acceptedTerms) {
+      setError("Para criar a conta, aceite os Termos de Uso e a Política de Privacidade.");
+      return;
+    }
     setLoading(true);
     setMessage("");
     setError("");
@@ -89,7 +111,7 @@ export function AuthView({ onLogin }: AuthViewProps) {
             <span><ShieldCheck aria-hidden="true" size={18} /> Uma visão organizada para o seu dia a dia</span>
           </div>
         </div>
-        <small className="auth-version">Nivra · Alpha</small>
+        <small className="auth-version"><Link to="/">Conheça a Nivra</Link> · versão {__APP_VERSION__}</small>
       </section>
 
       <section className="auth-form-panel">
@@ -122,12 +144,21 @@ export function AuthView({ onLogin }: AuthViewProps) {
             <form className="form-grid auth-form" onSubmit={handleRegister}>
               <label>Seu nome<input autoComplete="name" maxLength={50} minLength={2} onChange={(event) => setName(event.target.value)} placeholder="Como podemos chamar você?" required value={name} /></label>
               <label>E-mail<input autoComplete="email" onChange={(event) => setRegisterEmail(event.target.value)} placeholder="voce@exemplo.com" required type="email" value={registerEmail} /></label>
-              <label>Senha<PasswordInput autoComplete="new-password" minLength={12} onChange={(event) => setRegisterPassword(event.target.value)} placeholder="No mínimo 12 caracteres" required value={registerPassword} /></label>
+              <label>Senha<PasswordInput aria-describedby="password-strength" autoComplete="new-password" minLength={12} onChange={(event) => setRegisterPassword(event.target.value)} placeholder="No mínimo 12 caracteres" required value={registerPassword} />
+                <small aria-live="polite" className={`password-strength${strength ? ` is-${strength.tone}` : ""}`} id="password-strength">{strength?.label ?? "Use 12 caracteres ou mais. Uma frase fácil de lembrar funciona bem."}</small>
+              </label>
+              <label>Confirmar senha<PasswordInput aria-invalid={confirmMismatch} autoComplete="new-password" minLength={12} onChange={(event) => setRegisterConfirm(event.target.value)} placeholder="Digite a senha de novo" required value={registerConfirm} />
+                {confirmMismatch ? <small className="password-strength is-weak">As senhas ainda não são iguais.</small> : null}
+              </label>
+              <label className="checkbox-field auth-terms">
+                <input checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} required type="checkbox" />
+                <span>Li e aceito os <Link to="/terms">Termos de Uso</Link> e a <Link to="/privacy">Política de Privacidade</Link>.</span>
+              </label>
               <Button disabled={loading} type="submit">{loading ? "Criando..." : <>Criar minha conta <ArrowRight aria-hidden="true" size={18} /></>}</Button>
             </form>
           )}
           </div>
-          <p className="auth-legal-links">Ao continuar, você concorda com os <Link to="/terms">Termos de Uso</Link> e confirma que leu a <Link to="/privacy">Política de Privacidade</Link>.</p>
+          {tab === "login" ? <p className="auth-legal-links">Ao entrar, você concorda com os <Link to="/terms">Termos de Uso</Link> e a <Link to="/privacy">Política de Privacidade</Link>.</p> : null}
         </div>
       </section>
     </main>

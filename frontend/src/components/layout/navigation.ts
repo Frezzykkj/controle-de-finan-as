@@ -3,6 +3,7 @@ import {
   CalendarRange,
   ChartNoAxesCombined,
   CreditCard,
+  LifeBuoy,
   Landmark,
   ListChecks,
   PiggyBank,
@@ -33,6 +34,7 @@ export const primaryNavigation: NavigationItem[] = [
 export const secondaryNavigation: NavigationItem[] = [
   { label: "Categorias", path: "/settings/categories", icon: Tags },
   { label: "Configurações", path: "/settings", icon: Settings },
+  { label: "Ajuda", path: "/contact", icon: LifeBuoy },
 ];
 
 export const mobileNavigation: NavigationItem[] = [
@@ -53,3 +55,8 @@ export const mobileMoreFinanceNavigation: NavigationItem[] = [
 export const mobileMoreSettingsNavigation: NavigationItem[] = [...secondaryNavigation];
 
 export const productIcon = PiggyBank;
+
+/** Lumi only appears for accounts that have access to it. */
+export function visibleItems(items: NavigationItem[], lumiEnabled: boolean): NavigationItem[] {
+  return lumiEnabled ? items : items.filter((item) => item.path !== "/lumi");
+}

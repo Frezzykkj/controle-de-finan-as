@@ -1,3 +1,5 @@
+# Exact versions validated in CI; Vercel installs this file, so the pins apply there too.
+-c constraints.txt
 bcrypt
 fastapi>=0.141.1,<1.0
 uvicorn

@@ -75,7 +75,7 @@ export function LumiMessage({ message, onCancelProposal, onConfirmProposal, onQu
         <Icon size={17} />
       </div>
       <div className="lumi-message-content">
-        <strong>{label}{isAssistant ? <span className="lumi-alpha-label"> · Alpha</span> : null}</strong>
+        <strong>{label}</strong>
         <MessageBody content={message.content} />
         {message.failed ? (
           <p className="lumi-failed-note">

@@ -436,7 +436,7 @@ export function LumiPage() {
   return (
     <div className="lumi-page">
       <PageHeader
-        action={<span className="lumi-read-only-badge"><ShieldCheck aria-hidden="true" size={15} />{actionsEnabled ? "Lumi • Alpha · ações com confirmação" : "Lumi • Alpha · consultas"}</span>}
+        action={<span className="lumi-read-only-badge"><ShieldCheck aria-hidden="true" size={15} />{actionsEnabled ? "Lumi · ações com confirmação" : "Lumi · consultas"}</span>}
         description="Converse sobre suas finanças com dados atuais da Nivra. Ações disponíveis sempre exigem sua confirmação explícita."
         eyebrow="Assistente financeira"
         title="Lumi"

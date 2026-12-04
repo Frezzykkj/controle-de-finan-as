@@ -14,8 +14,10 @@ import { IconButton } from "../../components/ui/IconButton";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { useFlash } from "../../components/ui/useFlash";
 import type { Category, CategoryRule } from "../../types";
+import { usePageTitle } from "../../hooks/usePageTitle";
 
 export function CategoriesPage() {
+  usePageTitle("Categorias");
   const { user } = useAuth();
   const { confirm, confirmDialog } = useConfirm();
   const success = useFlash();

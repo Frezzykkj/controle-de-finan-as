@@ -65,3 +65,14 @@ class PasswordChangeRequest(BaseModel):
     senha_atual: str = Field(min_length=1, max_length=128)
     nova_senha: str = Field(min_length=12, max_length=128)
     confirmar_senha: str = Field(min_length=12, max_length=128)
+
+
+class ProfileUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    usuario: str = Field(min_length=2, max_length=50)
+
+
+class AccountDeleteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    senha: str = Field(min_length=1, max_length=128)
+    confirmacao: str = Field(min_length=1, max_length=20)

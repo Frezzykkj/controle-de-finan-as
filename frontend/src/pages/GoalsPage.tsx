@@ -15,12 +15,14 @@ import { useFlash } from "../components/ui/useFlash";
 import { api } from "../services/api";
 import type { FinancialGoal, GoalMovement } from "../types";
 import { keyForAttempt } from "../utils/idempotency.js";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 function errorMessage(err: unknown, fallback: string) {
   return err instanceof Error ? err.message : fallback;
 }
 
 export function GoalsPage() {
+  usePageTitle("Metas");
   const { user } = useAuth();
   const { confirm, confirmDialog } = useConfirm();
   const success = useFlash();

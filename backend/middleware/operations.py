@@ -74,13 +74,48 @@ def _is_rate_limited_path(path: str) -> bool:
     )
 
 
+def content_security_policy() -> str:
+    """CSP for the site's pages. Everything is served from this origin; the bank
+    widget's hosts are allowed only where live bank connection is enabled."""
+    from services.open_finance_service import bank_connection_enabled
+
+    pluggy = bank_connection_enabled()
+    script = "'self' https://cdn.pluggy.ai" if pluggy else "'self'"
+    frame = "'self' https://connect.pluggy.ai" if pluggy else "'none'"
+    connect = "'self' https://api.pluggy.ai" if pluggy else "'self'"
+    return "; ".join((
+        "default-src 'self'",
+        f"script-src {script}",
+        # React writes a few style attributes (chart widths); no external styles.
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        f"connect-src {connect}",
+        f"frame-src {frame}",
+        "manifest-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ))
+
+
 def _apply_security_headers(response: Response, request: Request, request_id: str) -> None:
     response.headers["X-Request-ID"] = request_id
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    if not request.url.path.startswith("/api/"):
+        response.headers.setdefault("Content-Security-Policy", content_security_policy())
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "same-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     if request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
+    elif request.url.path.startswith("/assets/"):
+        # Built files carry a content hash in the name: safe to keep for a year.
+        response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+    else:
+        # Pages and icons: always ask the server, so a new release shows up on the next visit.
+        response.headers.setdefault("Cache-Control", "no-cache")
     if request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https":
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 

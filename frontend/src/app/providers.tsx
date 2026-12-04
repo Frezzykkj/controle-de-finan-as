@@ -8,6 +8,8 @@ import { setUserTimeZone } from "../utils/formatters";
 const THEME_STORAGE_KEY = "financas-theme";
 
 export type Theme = "light" | "dark";
+/** What the person picked; "system" follows the device. */
+export type ThemePreference = Theme | "system";
 
 interface AuthContextValue {
   user: User | null;
@@ -25,28 +27,58 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 const ThemeContext = createContext<{
   theme: Theme;
+  preference: ThemePreference;
+  setPreference: (preference: ThemePreference) => void;
   toggleTheme: () => void;
 } | null>(null);
 
+const THEME_COLORS: Record<Theme, string> = { light: "#f7f8fa", dark: "#0b0d12" };
+
+function readPreference(): ThemePreference {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark" || saved === "system") return saved;
+  } catch {
+    // Storage blocked: follow the device.
+  }
+  return "system";
+}
+
+function systemTheme(): Theme {
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
 function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (savedTheme === "light" || savedTheme === "dark") return savedTheme;
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  });
+  const [preference, setPreference] = useState<ThemePreference>(readPreference);
+  const [deviceTheme, setDeviceTheme] = useState<Theme>(systemTheme);
+  const theme: Theme = preference === "system" ? deviceTheme : preference;
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => setDeviceTheme(media.matches ? "dark" : "light");
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-  }, [theme]);
+    document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.setAttribute("content", THEME_COLORS[theme]));
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, preference);
+    } catch {
+      // The choice simply isn't remembered.
+    }
+  }, [preference, theme]);
 
   const value = useMemo(
     () => ({
       theme,
-      toggleTheme: () => setTheme((current) => current === "light" ? "dark" : "light"),
+      preference,
+      setPreference,
+      toggleTheme: () => setPreference(theme === "light" ? "dark" : "light"),
     }),
-    [theme],
+    [preference, theme],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

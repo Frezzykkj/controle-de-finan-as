@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Header, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 
 from backend.dependencies.auth import CurrentUser, CurrentUserCsrf
 from backend.schemas.open_finance import (
@@ -26,6 +26,7 @@ from services.open_finance_provider import (
     OpenFinanceProviderError,
 )
 from services.open_finance_service import (
+    bank_connection_enabled,
     OpenFinanceAccountLinkConflictError,
     OpenFinanceAccountLinkError,
     OpenFinanceItemStateError,
@@ -96,7 +97,13 @@ def receive_pluggy_webhook(
         ) from exc
 
 
-@router.post("/open-finance/connect-token", response_model=ConnectTokenResponse, response_model_exclude_none=True)
+def _require_bank_connection() -> None:
+    """Live bank connection is not offered in this deployment: behave as if the route did not exist."""
+    if not bank_connection_enabled():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+
+@router.post("/open-finance/connect-token", response_model=ConnectTokenResponse, response_model_exclude_none=True, dependencies=[Depends(_require_bank_connection)])
 def create_connect_token(current_user: CurrentUserCsrf, payload: ConnectTokenRequest | None = None) -> ConnectTokenResponse:
     try:
         return ConnectTokenResponse(**criar_connect_token_service(
@@ -119,6 +126,7 @@ def create_connect_token(current_user: CurrentUserCsrf, payload: ConnectTokenReq
 @router.post(
     "/open-finance/connections/complete",
     response_model=OpenFinanceConnectionResponse,
+    dependencies=[Depends(_require_bank_connection)],
 )
 def complete_connection(
     payload: OpenFinanceConnectionComplete,
@@ -250,6 +258,7 @@ async def import_statement(
 @router.post(
     "/open-finance/connections/{connection_id}/sync",
     response_model=OpenFinanceSyncResponse,
+    dependencies=[Depends(_require_bank_connection)],
 )
 def sync_connection(
     connection_id: int,

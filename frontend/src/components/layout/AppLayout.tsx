@@ -1,9 +1,9 @@
-import { Moon, PiggyBank, Sun } from "lucide-react";
-import { Outlet } from "react-router-dom";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Moon, PiggyBank, Sun, X } from "lucide-react";
+import { Outlet, useLocation } from "react-router-dom";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { MobileNavigation } from "./MobileNavigation";
-import { AlphaBadge } from "./AlphaBadge";
+import { PageLoading } from "./RouteLoading";
 import { Sidebar } from "./Sidebar";
 import { useTheme } from "../../app/providers";
 import { useAuth } from "../../app/providers";
@@ -18,15 +18,33 @@ const NotificationPanel = lazy(() => import("../notifications/NotificationPanel"
   (module) => ({ default: module.NotificationPanel }),
 ));
 
-export function AppLayout() {
+/** The signed-in shell. `children` replaces the routed page (used for the in-app 404). */
+export function AppLayout({ children }: { children?: ReactNode }) {
   const { theme, toggleTheme } = useTheme();
   const { authNotice, user } = useAuth();
+  const { pathname } = useLocation();
   const [registrationNotice, setRegistrationNotice] = useState(authNotice);
   const [verificationMessage, setVerificationMessage] = useState("");
   const [verificationError, setVerificationError] = useState(false);
   const [sendingVerification, setSendingVerification] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const verificationRequestInFlight = useRef(false);
+  const [bannerHidden, setBannerHidden] = useState(() => {
+    try {
+      return window.sessionStorage.getItem("nivra:verification-banner-hidden") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  function hideBanner() {
+    setBannerHidden(true);
+    try {
+      window.sessionStorage.setItem("nivra:verification-banner-hidden", "1");
+    } catch {
+      // Hidden until the page reloads.
+    }
+  }
 
   // Recurring transactions: create this period's occurrences once per day and session.
   // Idempotent on the server; failures are silent (the next visit retries).
@@ -84,7 +102,6 @@ export function AppLayout() {
             <div className="mobile-brand">
               <PiggyBank aria-hidden="true" size={21} />
               <strong>Nivra</strong>
-              <AlphaBadge />
             </div>
             <div className="mobile-header-actions">
               <NotificationBell variant="mobile" />
@@ -93,18 +110,19 @@ export function AppLayout() {
               </button>
             </div>
           </header>
-          {user && !user.email_verificado ? (
+          {user && !user.email_verificado && !bannerHidden ? (
             <aside className="verification-banner" role={verificationError ? "alert" : "status"}>
               <span><strong>Confirme seu e-mail.</strong> {registrationNotice || "Isso protege a recuperação da sua conta."}</span>
               <button disabled={sendingVerification || cooldownSeconds > 0} onClick={resendVerification} type="button">
                 {sendingVerification ? "Enviando..." : cooldownSeconds > 0 ? `Tentar novamente em ${cooldownSeconds}s` : "Reenviar e-mail"}
               </button>
               {verificationMessage ? <small className={verificationError ? "verification-error" : "verification-success"}>{verificationMessage}</small> : null}
+              <button aria-label="Ocultar aviso de confirmação de e-mail" className="verification-dismiss" onClick={hideBanner} type="button"><X aria-hidden="true" size={16} /></button>
             </aside>
           ) : null}
           <main className="main-content" id="main-content" tabIndex={-1}>
-            {user ? <OnboardingChecklist userId={user.id} /> : null}
-            <Outlet />
+            {user && pathname === "/dashboard" ? <OnboardingChecklist userId={user.id} /> : null}
+            <Suspense fallback={<PageLoading />}>{children ?? <Outlet />}</Suspense>
           </main>
         </div>
         <MobileNavigation />

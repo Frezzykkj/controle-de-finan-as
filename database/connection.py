@@ -207,6 +207,10 @@ class DatabaseResult:
     def rowcount(self) -> int:
         return int(self._result.rowcount or 0)
 
+    def keys(self) -> list[str]:
+        """Column names of a SELECT, in order."""
+        return list(self._result.keys())
+
     def fetchone(self) -> tuple | None:
         try:
             return _normalizar_linha(self._result.fetchone())

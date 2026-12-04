@@ -294,3 +294,30 @@ def enviar_aviso_cadastro_existente(recipient: str) -> None:
             idempotency_key=f"signup-existing-{hash_token(recipient.strip().lower())}",
         )
     )
+
+
+def enviar_confirmacao_exclusao_conta(recipient: str) -> None:
+    """Receipt for a deleted account. Holds no token or data: the account no longer exists."""
+    link = f"{_public_url()}/"
+    _get_provider().send(
+        EmailMessage(
+            recipient=recipient,
+            subject="Sua conta na Nivra foi excluída",
+            text=(
+                "Sua conta foi excluída\n\n"
+                "Como você pediu, a sua conta na Nivra e todos os dados dela foram apagados.\n\n"
+                "Se quiser voltar, é só criar uma conta nova:\n"
+                f"{link}\n\n"
+                "Se não foi você quem excluiu, responda pelo canal de contato do site."
+            ),
+            html=_transactional_html(
+                title="Sua conta foi excluída",
+                introduction="Como você pediu, a sua conta na Nivra e todos os dados dela foram apagados.",
+                action_label="Conhecer a Nivra",
+                link=link,
+                expiration_notice="Se quiser voltar, é só criar uma conta nova.",
+                security_notice="Se não foi você quem excluiu, fale com a Nivra pelo canal de contato do site.",
+            ),
+            idempotency_key=f"account-deleted-{hash_token(recipient.strip().lower())}",
+        )
+    )

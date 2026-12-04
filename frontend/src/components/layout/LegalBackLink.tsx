@@ -9,7 +9,7 @@ import { useAuth } from "../../app/providers";
 export function LegalBackLink() {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
-  const fallback = isAuthenticated ? "/dashboard" : "/login";
+  const fallback = isAuthenticated ? "/dashboard" : "/";
   // React Router stores the in-app history position in history.state.idx.
   const canGoBack = typeof window !== "undefined" && Number(window.history.state?.idx) > 0;
 
@@ -23,7 +23,7 @@ export function LegalBackLink() {
       }}
       to={fallback}
     >
-      ← Voltar {isAuthenticated ? "para a Nivra" : "para entrar"}
+      ← Voltar {isAuthenticated ? "para a Nivra" : "para o início"}
     </Link>
   );
 }

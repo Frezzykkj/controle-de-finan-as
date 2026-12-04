@@ -6,8 +6,10 @@ import { Link } from "react-router-dom";
 import { Button } from "../components/ui/Button";
 import { Feedback } from "../components/ui/Feedback";
 import { api } from "../services/api";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 export function ForgotPasswordPage() {
+  usePageTitle("Recuperar senha");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");

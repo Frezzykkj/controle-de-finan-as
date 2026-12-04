@@ -84,6 +84,18 @@ def client_user_reference(usuario_id: int) -> str:
     return f"nivra-user-{usuario_id}"
 
 
+def bank_connection_enabled() -> bool:
+    """Live bank connection (Pluggy). Statement import does not depend on it.
+
+    OPEN_FINANCE_CONNECT_ENABLED decides when set; otherwise it is off on
+    Vercel (Preview and Production) and on in local development and tests.
+    """
+    configured = os.environ.get("OPEN_FINANCE_CONNECT_ENABLED", "").strip().lower()
+    if configured:
+        return configured == "true"
+    return not (os.environ.get("VERCEL") == "1" or os.environ.get("VERCEL_ENV"))
+
+
 def open_finance_environment() -> str:
     environment = os.environ.get("OPEN_FINANCE_ENVIRONMENT", "sandbox").strip().lower()
     if environment != "sandbox":

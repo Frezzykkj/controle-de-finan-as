@@ -16,6 +16,7 @@ import { useFlash } from "../components/ui/useFlash";
 import { api } from "../services/api";
 import type { Account, Card, CardFormValues, CardPurchase, CardPurchaseFormValues, Category, Invoice, InvoiceDetail, InvoiceStatus } from "../types";
 import { formatCurrency, formatDate, formatMonth, todayISO } from "../utils/formatters";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 const statusLabels: Record<InvoiceStatus, string> = {
   aberta: "Aberta",
@@ -40,6 +41,7 @@ function errorMessage(err: unknown, fallback: string) {
 }
 
 export function CardsPage() {
+  usePageTitle("Cartões");
   const { user } = useAuth();
   const { confirm, confirmDialog } = useConfirm();
   const success = useFlash();

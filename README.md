@@ -6,7 +6,7 @@
 
 A Nivra está sendo desenvolvida para tornar o controle financeiro mais rápido, claro e progressivamente automatizado.
 
-[![Status](https://img.shields.io/badge/status-alpha-6D5DFB)](#status-do-projeto)
+[![Status](https://img.shields.io/badge/vers%C3%A3o-1.0.0-6D5DFB)](#status-do-projeto)
 [![React](https://img.shields.io/badge/React-18-20232A?logo=react&logoColor=61DAFB)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.141-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -14,7 +14,7 @@ A Nivra está sendo desenvolvida para tornar o controle financeiro mais rápido,
 [![Neon](https://img.shields.io/badge/Neon-database-00E599?logo=neon&logoColor=black)](https://neon.tech/)
 [![Vercel](https://img.shields.io/badge/Vercel-deploy-000000?logo=vercel&logoColor=white)](https://vercel.com/)
 
-[Aplicação online](https://nivra-finance.vercel.app) · [Roadmap](docs/roadmap.md) · [Teste Open Finance Sandbox](docs/testing/open-finance-sandbox.md) · [Arquitetura](docs/architecture.md) · [Desenvolvimento](docs/development.md) · [Release notes](docs/releases/v0.1.0-alpha.1.md) · [Releases](https://github.com/joaordantas/Nivra/releases)
+[Aplicação online](https://nivrafinancas.vercel.app) · [Roadmap](docs/roadmap.md) · [Teste Open Finance Sandbox](docs/testing/open-finance-sandbox.md) · [Arquitetura](docs/architecture.md) · [Desenvolvimento](docs/development.md) · [Release notes](docs/releases/v1.0.0.md) · [Releases](https://github.com/joaordantas/Nivra/releases)
 
 </div>
 
@@ -82,7 +82,7 @@ A aplicação já possui telas funcionais, mas as capturas públicas ainda não 
 | Cartões e faturas | Pendente |
 | Experiência mobile | Pendente |
 
-A aplicação está disponível no [domínio de produção confirmado na Vercel](https://nivra-finance.vercel.app).
+A aplicação está disponível no [domínio de produção confirmado na Vercel](https://nivrafinancas.vercel.app).
 
 ## ✦ Lumi — tecnicamente concluída, rollout público pendente
 
@@ -146,13 +146,13 @@ Detalhes estão em [Arquitetura](docs/architecture.md).
 | Fundação React e interface responsiva | Concluído |
 | Núcleo de contas e movimentações | Concluído |
 | PostgreSQL persistente e migrations | Concluído |
-| Conta principal, cartões e faturas | Disponível em Alpha |
+| Conta principal, cartões e faturas | Concluído |
 | Autenticação segura e hardening de conta | Concluído |
 | Parcelamentos | Implementado (parcelas futuras não afetam o saldo atual); integração com faturas de cartão pendente |
-| Orçamentos e metas | Implementados na branch `codex/p7-1-notification-foundation`; ainda não publicados em Production |
-| Open Finance Sandbox | Demonstração guiada para testers disponível (Pluggy sandbox) |
+| Orçamentos e metas | Concluído |
+| Importar extrato (CSV/OFX) | Concluído; conexão bancária ao vivo (Pluggy) desligada na 1.0 |
 | Insights financeiros | Implementados (projeção, tendência, recorrências, gastos fora do padrão) |
-| Lumi | Prioridade tecnicamente concluída; homologada em Production para uso interno exclusivo, rollout público não iniciado |
+| Lumi | Liberada só para contas escolhidas (custo de IA); oculta para as demais |
 | Notificações | Central, preferências e alertas implementados na branch; jobs agendados ainda sem Cron ativo |
 | Integridade financeira (P10/P11) e auditoria de handover | Concluídas localmente; ver [auditoria de handover](docs/auditoria-handover-2026-11.md) |
 | WhatsApp | Planejado |
@@ -161,8 +161,8 @@ Consulte o [roadmap público](docs/roadmap.md) para todos os marcos.
 
 ## Status do projeto
 
-> [!WARNING]
-> A Nivra está em **Alpha**. Embora a identidade já seja validada por sessão segura no backend, outras camadas de segurança, operação e funcionalidades financeiras ainda estão em evolução. Esta versão não é recomendada para armazenar informações financeiras críticas.
+> [!NOTE]
+> A Nivra está na versão **1.0.0**, a primeira estável, aberta para qualquer pessoa criar uma conta grátis. Cada pessoa pode baixar todos os seus dados ou excluir a conta pelas Configurações.
 
 O backend identifica o usuário pelo cookie HTTP-only, consulta a sessão persistida no PostgreSQL e injeta essa identidade nas rotas protegidas. O React não escolhe nem envia `usuario_id`. Alterações exigem um token CSRF vinculado à sessão, e o logout revoga a sessão no servidor.
 
@@ -249,13 +249,12 @@ Antes do primeiro deploy de um ambiente novo:
 - histórico e gerenciamento individual de dispositivos ainda estão planejados;
 - filtros são processados no frontend e ainda não possuem paginação no backend;
 - as ferramentas do modelo permanecem somente leitura; a execução controlada de receita/despesa depende de flags desligadas por padrão, e memória persistente, outras ações e notificações ainda não estão disponíveis;
-- a aplicação permanece em Alpha e não deve receber dados financeiros críticos.
 
 Nenhuma credencial PostgreSQL é enviada ao React. O fluxo permanece navegador → FastAPI → PostgreSQL.
 
 ## Releases e versionamento
 
-A primeira release pública está preparada como **`v0.1.0-alpha.1` — Core Finance**, mas ainda não foi publicada. Consulte as [release notes](docs/releases/v0.1.0-alpha.1.md) e o [changelog](CHANGELOG.md).
+A versão atual é a **1.0.0**, a primeira estável. Consulte as [release notes](docs/releases/v1.0.0.md) e o [changelog](CHANGELOG.md).
 
 O projeto usará versões pré-1.0 enquanto autenticação, planejamento, inteligência e automação amadurecem. Nenhuma fase interna corresponde diretamente a uma versão pública.
 

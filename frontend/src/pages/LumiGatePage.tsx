@@ -1,23 +1,19 @@
+import { Navigate } from "react-router-dom";
+
 import { useLumiAvailability } from "../components/assistant/useLumiAvailability";
 import { Card } from "../components/ui/Card";
 import { Feedback } from "../components/ui/Feedback";
 import { PageHeader } from "../components/ui/PageHeader";
-import { ComingSoonPage } from "./ComingSoonPage";
 import { LumiPage } from "./LumiPage";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 export function LumiGatePage() {
+  usePageTitle("Lumi");
   const { retry, status } = useLumiAvailability();
 
   if (status === "enabled") return <LumiPage />;
-  if (status === "disabled") {
-    return (
-      <ComingSoonPage
-        description="A assistente financeira da Nivra está em desenvolvimento. As ações financeiras ainda não estão disponíveis nesta versão."
-        summary="A Lumi ainda não está liberada para a sua conta."
-        title="Lumi"
-      />
-    );
-  }
+  // Lumi is not offered to this account: it is not in the menu either.
+  if (status === "disabled") return <Navigate replace to="/dashboard" />;
   return (
     <div className="page-stack">
       <PageHeader eyebrow="Assistente financeira" title="Lumi" />

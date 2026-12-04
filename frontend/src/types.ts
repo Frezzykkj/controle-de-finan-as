@@ -739,3 +739,11 @@ export interface SimilarBankTransactions {
   quantidade: number;
   regra_categoria_id: number | null;
 }
+
+/** Public facts about this Nivra instance (no login needed). */
+export interface PublicInfo {
+  versao: string;
+  contato_email: string | null;
+  responsavel: string | null;
+  conexao_bancaria: boolean;
+}

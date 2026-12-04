@@ -921,7 +921,16 @@ Status: **CONCLUÍDA COM RESSALVAS NÃO BLOQUEANTES; PREVIEW VALIDADO, PRODUCTIO
 | `v0.8.x` / `v0.9.x` | Preparação para produção |
 | `v1.0.0` | Primeira versão pública considerada estável |
 
-## Próxima tarefa recomendada
+## Versão 1.0.0 (04/12/2026)
+
+Primeira versão estável, aberta ao público: página inicial, cadastro com aceite
+dos termos, exclusão de conta, cópia completa dos dados, contato, Termos e
+Privacidade reescritos, CSP, registro de erros de tela e tarefas diárias na
+Vercel. Lumi segue liberada só para contas escolhidas, e a conexão bancária ao
+vivo fica desligada; importar extrato é a forma oficial de trazer dados. Ver
+[docs/releases/v1.0.0.md](releases/v1.0.0.md).
+
+## Próxima tarefa recomendada (antes da 1.0)
 
 **Observar o Preview atualizado e decidir, em fase própria, se haverá piloto público.**
 

@@ -6,8 +6,10 @@ import { useAuth } from "../app/providers";
 import { Button } from "../components/ui/Button";
 import { Feedback } from "../components/ui/Feedback";
 import { api } from "../services/api";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 export function VerifyEmailPage() {
+  usePageTitle("Confirmar e-mail");
   const { isAuthenticated, refreshUser } = useAuth();
   const token = useMemo(() => {
     return new URLSearchParams(window.location.hash.replace(/^#/, "")).get("token") ?? "";
