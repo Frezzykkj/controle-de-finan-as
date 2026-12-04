@@ -99,7 +99,8 @@
 
 * { box-sizing: border-box; }
 
-html { scroll-behavior: smooth; }
+/* Safety net: anything wider than the screen must never widen the page, or phones zoom the whole site out. */
+html { scroll-behavior: smooth; overflow-x: clip; }
 
 body {
   margin: 0;
@@ -1741,4 +1742,9 @@ input[aria-invalid="true"] { border-color: var(--danger); }
   .pagination-controls { align-items: stretch; flex-direction: column; }
   .pagination-controls div { display: grid; grid-template-columns: 1fr 1fr; }
   .pagination-controls .button { width: 100%; }
+}
+
+/* iPhone zooms the whole page in when a field under 16px gets focus, and the layout stays zoomed afterwards. */
+@media (max-width: 760px), (pointer: coarse) {
+  input, select, textarea { font-size: var(--text-base) !important; }
 }

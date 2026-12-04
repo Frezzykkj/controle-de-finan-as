@@ -22,7 +22,7 @@ test("ações de ícone das metas quebram linha juntas", () => {
 
 test("design system: tipografia, raios e espaçamentos usam a escala de tokens", () => {
   const sizes = [...styles.matchAll(/font-size:\s*([^;}\n]+)/g)].map((match) => match[1].trim());
-  const offScale = sizes.filter((value) => !/^(var\(--text-[a-z0-9]+\)|clamp\(.+\)|0|inherit)$/.test(value));
+  const offScale = sizes.filter((value) => !/^(var\(--text-[a-z0-9]+\)( !important)?|clamp\(.+\)|0|inherit)$/.test(value));
   assert.deepEqual(offScale, [], "font-size fora da escala");
   // Single values only: two-axis gaps and chat-bubble corners are deliberate shapes.
   assert.doesNotMatch(styles, /border-radius:\s*(?:[1-9]|1\d)px\s*[;}]/, "raio fora da escala");

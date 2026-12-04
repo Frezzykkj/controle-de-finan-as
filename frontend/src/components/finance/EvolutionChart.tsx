@@ -119,7 +119,8 @@ export function EvolutionChart() {
               </>
             )}
           </p>
-          <table className="sr-only">
+          {/* The wrapper hides the table: a table ignores width: 1px and would widen the page on phones. */}
+          <div className="sr-only"><table>
             <caption>Evolução mensal de entradas, gastos e resultado</caption>
             <thead><tr><th scope="col">Mês</th><th scope="col">Entradas</th><th scope="col">Gastos</th><th scope="col">Resultado</th></tr></thead>
             <tbody>
@@ -127,7 +128,7 @@ export function EvolutionChart() {
                 <tr key={point.month}><th scope="row">{formatMonth(point.month, "long")}{point.partial ? " (até hoje)" : ""}</th><td>{formatCurrency(point.income)}</td><td>{formatCurrency(point.expenses)}</td><td>{formatSignedCurrency(point.result)}</td></tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <p className="insight-overview-note"><BarChart3 aria-hidden="true" size={14} /> Inclui compras no cartão; transferências entre suas contas ficam de fora. O mês atual conta até hoje.</p>
         </>
       )}

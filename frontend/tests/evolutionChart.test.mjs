@@ -38,7 +38,7 @@ test("mês com déficit fica abaixo da linha zero; barras nunca saem do gráfico
 
 test("gráfico é acessível e cada mês abre as transações do mês", () => {
   const chart = read("../src/components/finance/EvolutionChart.tsx");
-  assert.match(chart, /<table className="sr-only">/);
+  assert.match(chart, /<div className="sr-only"><table>/);
   assert.match(chart, /aria-hidden="true" className="evolution-svg"/);
   assert.match(chart, /to=\{`\/transactions\?de=\$\{range\.start\}&ate=\$\{range\.end\}`\}/);
   assert.match(chart, /onRetry=/);
