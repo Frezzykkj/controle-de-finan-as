@@ -70,3 +70,9 @@ test("sugestão vai pelo app só para quem está logado", () => {
   assert.match(contact, /id="sugestao"/);
   assert.match(read("../src/components/feedback/FeedbackForm.tsx"), /api\.sendFeedback/);
 });
+
+test("cabeçalho do histórico quebra a linha no celular em vez de alargar a página", () => {
+  const css = read("../src/styles.css");
+  assert.match(css, /\.history-heading-actions \{[^}]*flex-wrap: wrap/);
+  assert.match(css, /\.transactions-history \.card-heading-row \{[^}]*flex-wrap: wrap/);
+});

@@ -975,7 +975,10 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .filter-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-4); margin: 0 0 10px; }
 .save-filter-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .save-filter-form input { width: 200px; max-width: 100%; }
-.history-heading-actions { display: flex; align-items: center; gap: var(--space-2); }
+.history-heading-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+/* Count, Selecionar and Exportar CSV do not fit beside the title on a phone:
+   let them drop to their own line instead of widening the whole page. */
+.transactions-history .card-heading-row { flex-wrap: wrap; }
 .saved-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-3); }
 .saved-filter { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--text-secondary); font-size: var(--text-xs); font-weight: 650; }
 .saved-filter button { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 32px; padding: 0 10px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
