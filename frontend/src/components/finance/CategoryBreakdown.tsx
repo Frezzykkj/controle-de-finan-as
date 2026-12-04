@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Card } from "../ui/Card";
 import type { FinancialInsights } from "../../types";
 import { formatCurrency } from "../../utils/formatters";
-import { barWidth, buildCategoryRows, formatShare } from "./categoryRows.js";
+import { averageComparison, barWidth, buildCategoryRows, formatShare } from "./categoryRows.js";
 
 interface CategoryBreakdownProps {
   insights: FinancialInsights | null;
@@ -48,18 +48,24 @@ export function CategoryBreakdown({ insights, loading }: CategoryBreakdownProps)
         <>
           <ul aria-label="Gastos do mês por categoria" className="category-breakdown">
             {rows.map((row) => {
+              const comparison = averageComparison(row);
               const content = (
                 <>
                   <span className="category-breakdown-label">
                     <strong>{row.label}</strong>
                     <span>{formatCurrency(row.amount)} · {formatShare(row.share)}</span>
+                    {comparison ? (
+                      <small className={`category-average${comparison.above ? " is-above" : ""}`}>
+                        {comparison.above ? `${comparison.percent}% acima da média de ${formatCurrency(comparison.average)}/mês` : `Média: ${formatCurrency(comparison.average)}/mês`}
+                      </small>
+                    ) : null}
                   </span>
                   <span aria-hidden="true" className="category-breakdown-track">
                     <i className={row.isOther ? "is-other" : ""} style={{ width: `${barWidth(row, rows)}%` }} />
                   </span>
                 </>
               );
-              const description = `${row.label}: ${formatCurrency(row.amount)}, ${formatShare(row.share)} dos gastos do mês`;
+              const description = `${row.label}: ${formatCurrency(row.amount)}, ${formatShare(row.share)} dos gastos do mês${comparison ? `, média de ${formatCurrency(comparison.average)} por mês` : ""}`;
               return (
                 <li key={row.key}>
                   {row.categoryId !== null ? (
@@ -73,7 +79,7 @@ export function CategoryBreakdown({ insights, loading }: CategoryBreakdownProps)
               );
             })}
           </ul>
-          <p className="insight-overview-note">Total de {formatCurrency(total)} em despesas no mês, sem contar transferências entre suas contas.</p>
+          <p className="insight-overview-note">Total de {formatCurrency(total)} em despesas no mês, sem contar transferências entre suas contas. A média usa os últimos 3 meses com gastos.</p>
           <Link className="text-link insight-overview-link" to="/transactions?tipo=saida&periodo=mes">Ver despesas do mês <ArrowRight aria-hidden="true" size={16} /></Link>
         </>
       )}

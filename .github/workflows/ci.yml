@@ -138,6 +138,7 @@ jobs:
           tests.test_category_rules
           tests.test_statement_balance
           tests.test_release_1_0
+          tests.test_experience_1_1
       - name: PostgreSQL gates (fresh database each, fictional data only)
         env:
           PGPASSWORD: nivra

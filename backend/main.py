@@ -34,6 +34,7 @@ from backend.routers.lumi import router as lumi_router
 from backend.routers.notifications import router as notifications_router
 from backend.routers.open_finance import router as open_finance_router
 from backend.routers.sales import router as sales_router
+from backend.routers.feedback import router as feedback_router
 from backend.routers.public import APP_VERSION, router as public_router
 from backend.routers.transactions import router as transactions_router
 from database.connection import check_database_connection, database_target_fingerprint
@@ -91,6 +92,7 @@ app.include_router(notifications_router, prefix="/api")
 app.include_router(open_finance_router, prefix="/api")
 app.include_router(sales_router, prefix="/api")
 app.include_router(public_router, prefix="/api")
+app.include_router(feedback_router, prefix="/api")
 
 
 @app.get("/api/health", include_in_schema=False)

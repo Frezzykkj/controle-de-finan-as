@@ -111,6 +111,15 @@ interface MovementRowProps {
   onChangeCategory?: (movement: Movement) => void;
   /** Manual rows merged with a bank row can be split again. */
   onUndoReconciliation?: (movement: Movement) => void;
+  /** Selection mode (bulk category change): set to show the checkbox. */
+  selected?: boolean;
+  onToggleSelect?: (movement: Movement) => void;
+}
+
+/** Rows whose category can change in bulk: manual (not installment parcels) and statement lines. */
+export function canBulkRecategorize(movement: Movement) {
+  if (movement.kind !== "transaction" || movement.parcelamentoId) return false;
+  return movement.origem === "open_finance" || movement.editavel;
 }
 
 function OriginBadges({ movement }: { movement: Extract<Movement, { kind: "transaction" }> }) {
@@ -132,7 +141,7 @@ function OriginBadges({ movement }: { movement: Extract<Movement, { kind: "trans
   );
 }
 
-export function MovementRow({ movement, onChangeCategory, onDelete, onEdit, onUndoReconciliation }: MovementRowProps) {
+export function MovementRow({ movement, onChangeCategory, onDelete, onEdit, onToggleSelect, onUndoReconciliation, selected = false }: MovementRowProps) {
   const isIncome = movement.tipo === "entrada";
   // Imported refunds are negative expenses: shown as money back, not as income.
   const isRefund = movement.kind === "transaction" && movement.valor < 0;
@@ -145,10 +154,23 @@ export function MovementRow({ movement, onChangeCategory, onDelete, onEdit, onUn
     : null;
   const canRecategorize = Boolean(onChangeCategory) && movement.kind === "transaction" && movement.origem === "open_finance";
   const canUndo = Boolean(onUndoReconciliation) && movement.kind === "transaction" && movement.conciliadaComBanco && movement.transacaoBancariaId !== null;
-  const hasActions = canChange || canRecategorize || canUndo;
+  const selecting = Boolean(onToggleSelect);
+  const hasActions = !selecting && (canChange || canRecategorize || canUndo);
+  const selectable = selecting && canBulkRecategorize(movement);
 
   return (
-    <div className={`transaction-row${hasActions ? " transaction-row-actions" : ""}`}>
+    <div className={`transaction-row${hasActions ? " transaction-row-actions" : ""}${selected ? " is-selected" : ""}`}>
+      {selecting ? (
+        <input
+          aria-label={selectable ? `Selecionar ${title}` : `${title} não pode mudar de categoria em lote`}
+          checked={selected}
+          className="movement-select"
+          disabled={!selectable}
+          onChange={() => onToggleSelect?.(movement)}
+          title={selectable ? undefined : movement.kind === "transfer" ? "Transferências não têm categoria" : "Parcelas mudam pelo parcelamento"}
+          type="checkbox"
+        />
+      ) : null}
       <span className={`transaction-icon ${isTransfer ? "transfer" : isIncome ? "income" : "expense"}`}><Icon aria-hidden="true" size={18} /></span>
       <span className="transaction-info">
         <span className="transaction-title-line">

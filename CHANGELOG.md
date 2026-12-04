@@ -4,6 +4,23 @@ Todas as alterações importantes da Nivra serão documentadas neste arquivo. O 
 
 ## [Unreleased]
 
+### Experiência do dia a dia
+
+- **Lançamento rápido**: o "+" do celular abre uma janela com valor, categoria,
+  descrição, conta e data; salva e já deixa pronto para o próximo. Painel e
+  Transações se atualizam sozinhos.
+- **Importar extrato**: escolher ou arrastar o arquivo, a Nivra lembra a última
+  conta usada e há um guia de como baixar o extrato em cada banco.
+- **Painel**: cada categoria mostra a média dos últimos 3 meses com gastos e
+  destaca quando passou dela; novos avisos de orçamento estourado, orçamento
+  quase no limite e categoria acima da média.
+- **Transações**: "Selecionar" para mudar a categoria de várias de uma vez
+  (manuais e do extrato; parcelas ficam de fora), com `POST /api/transactions/bulk-category`.
+- **App instalável**: service worker que guarda só os arquivos do site (nunca a
+  API) e abre a Nivra mesmo com internet ruim; cartão "App no celular" em Configurações.
+- **Enviar sugestão**: formulário em Ajuda (e atalho em Configurações) que manda a
+  mensagem para `SUPPORT_EMAIL` com nome e e-mail de quem escreveu; limite de 5 por hora.
+
 ## [1.0.0] - 2026-12-04
 
 Primeira versão estável, pronta para outras pessoas usarem. Notas completas em

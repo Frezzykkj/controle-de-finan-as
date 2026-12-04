@@ -444,6 +444,8 @@ export interface FinancialInsights {
     category_key: string | null;
     total: number;
     percentage: number;
+    /** Monthly average of the last 3 full months with spending; null without history. */
+    average_3m?: number | null;
   }>;
   /** Sum of all expense categories (top 5 + the rest). */
   expense_total?: number;

@@ -6,6 +6,7 @@ import { useAuth } from "../app/providers";
 import { useLumiAvailability } from "../components/assistant/useLumiAvailability";
 import { EvolutionChart } from "../components/finance/EvolutionChart";
 import { CategoryBreakdown } from "../components/finance/CategoryBreakdown";
+import { MOVEMENTS_CHANGED_EVENT } from "../utils/events";
 import { MovementRow, movementKey, movementsFromPage } from "../components/finance/MovementRow";
 import type { Movement } from "../components/finance/MovementRow";
 import { Button } from "../components/ui/Button";
@@ -82,6 +83,13 @@ export function DashboardPage() {
 
     void loadDashboard();
   }, [period.end, period.monthEnd, period.start, user, attempt]);
+
+  // A quick add from the phone's "+" updates the summary behind the sheet.
+  useEffect(() => {
+    const refresh = () => setAttempt((current) => current + 1);
+    window.addEventListener(MOVEMENTS_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(MOVEMENTS_CHANGED_EVENT, refresh);
+  }, []);
 
   const firstName = user?.usuario.trim().split(/\s+/)[0] ?? "";
   const greeting = greetingFor(new Date().getHours());

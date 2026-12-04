@@ -30,6 +30,7 @@ class CategoryInsight(BaseModel):
     category_key: str | None
     total: float
     percentage: float
+    average_3m: float | None = None
 
 
 class UnusualExpense(BaseModel):

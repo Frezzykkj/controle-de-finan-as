@@ -1,10 +1,12 @@
 import { LogOut, MoreHorizontal, Plus, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 
 import { useAuth } from "../../app/providers";
 import { mobileMoreFinanceNavigation, mobileMoreSettingsNavigation, mobileNavigation, visibleItems } from "./navigation";
 import { useLumiAvailability } from "../assistant/useLumiAvailability";
+
+const QuickAddModal = lazy(() => import("../finance/QuickAddModal").then((module) => ({ default: module.QuickAddModal })));
 
 function matchesLocation(path: string, pathname: string, hash: string) {
   const [basePath, anchor] = path.split("#");
@@ -16,6 +18,7 @@ export function MobileNavigation() {
   const { logout, user } = useAuth();
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
   const lumi = useLumiAvailability();
   const financeItems = visibleItems(mobileMoreFinanceNavigation, lumi.status === "enabled");
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -135,9 +138,9 @@ export function MobileNavigation() {
         })}
 
         <span aria-hidden="true" className="mobile-nav-spacer" />
-        <NavLink aria-label="Adicionar transação" className="mobile-add-button" to="/transactions?new=1#new-transaction">
+        <button aria-haspopup="dialog" aria-label="Lançamento rápido" className="mobile-add-button" onClick={() => { setMoreOpen(false); setQuickAddOpen(true); }} type="button">
           <Plus aria-hidden="true" size={27} strokeWidth={2.2} />
-        </NavLink>
+        </button>
 
         {mobileNavigation.slice(2).map((item) => {
           const Icon = item.icon;
@@ -154,6 +157,7 @@ export function MobileNavigation() {
           <span>Mais</span>
         </button>
       </nav>
+      {quickAddOpen ? <Suspense fallback={null}><QuickAddModal onClose={() => setQuickAddOpen(false)} /></Suspense> : null}
     </>
   );
 }

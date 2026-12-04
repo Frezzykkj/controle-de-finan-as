@@ -1,7 +1,9 @@
-import { FileUp, Trash2 } from "lucide-react";
+import { FileUp, HelpCircle, Trash2, UploadCloud } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import type { DragEvent } from "react";
 import { Link } from "react-router-dom";
 
+import { useAuth } from "../../app/providers";
 import { api } from "../../services/api";
 import type { Account, OpenFinanceConnection, StatementImportResult } from "../../types";
 import { formatCurrency, formatDate } from "../../utils/formatters";
@@ -12,6 +14,19 @@ import { Feedback } from "../ui/Feedback";
 import { IconButton } from "../ui/IconButton";
 
 const MAX_BYTES = 2 * 1024 * 1024;
+const ACCEPTED = /\.(ofx|qfx|csv)$/i;
+
+/** Where each bank usually offers the statement file. Menu names change with app updates. */
+const BANK_GUIDES: Array<{ bank: string; steps: string[] }> = [
+  { bank: "Nubank", steps: ["No app, abra a sua conta e vá ao histórico/extrato.", "Procure a opção de exportar ou pedir o extrato e escolha o formato CSV.", "O Nubank costuma enviar o arquivo por e-mail: baixe o anexo e traga aqui."] },
+  { bank: "Inter", steps: ["No app ou no site, abra o extrato da conta.", "Escolha o período e a opção de exportar.", "Prefira OFX; se não houver, use CSV."] },
+  { bank: "Itaú, Bradesco, Santander, Banco do Brasil ou Caixa", steps: ["Entre pelo site do banco no computador (o app nem sempre exporta arquivo).", "Abra o extrato da conta corrente e escolha o período.", "Procure por \"Salvar\", \"Exportar\" ou \"Money/OFX\" e baixe em OFX."] },
+  { bank: "Outro banco", steps: ["Abra o extrato da conta no app ou no site.", "Procure por \"Exportar\", \"Baixar\" ou \"Salvar extrato\".", "Escolha OFX (melhor) ou CSV. PDF não funciona."] },
+];
+
+function rememberedAccountKey(userId: number) {
+  return `nivra:import-account:${userId}`;
+}
 
 interface StatementImportCardProps {
   accounts: Account[];
@@ -21,7 +36,9 @@ interface StatementImportCardProps {
 /** Free alternative to a live bank: import the OFX/CSV statement the bank app exports. */
 export function StatementImportCard({ accounts, onImported }: StatementImportCardProps) {
   const { confirm, confirmDialog } = useConfirm();
+  const { user } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   const available = accounts.filter((account) => account.ativo && account.origem !== "open_finance");
   const [accountId, setAccountId] = useState(0);
   const [file, setFile] = useState<File | null>(null);
@@ -40,9 +57,39 @@ export function StatementImportCard({ accounts, onImported }: StatementImportCar
   }
 
   useEffect(() => { void loadImports(); }, []);
+  // Start on the account used in the last import (per person, this browser only).
   useEffect(() => {
-    if (!accountId && available[0]) setAccountId(available[0].id);
-  }, [available.length]);
+    if (accountId || !available[0]) return;
+    let remembered = 0;
+    try {
+      remembered = user ? Number(window.localStorage.getItem(rememberedAccountKey(user.id))) || 0 : 0;
+    } catch {
+      remembered = 0;
+    }
+    setAccountId(available.some((account) => account.id === remembered) ? remembered : available[0].id);
+  }, [available.length, user?.id]);
+
+  function rememberAccount(id: number) {
+    if (!user) return;
+    try {
+      window.localStorage.setItem(rememberedAccountKey(user.id), String(id));
+    } catch {
+      // Storage blocked: the first account is picked next time.
+    }
+  }
+
+  function dropFile(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    setDragging(false);
+    const dropped = event.dataTransfer.files?.[0] ?? null;
+    if (dropped && !ACCEPTED.test(dropped.name)) {
+      setPreview(null);
+      setMessage("");
+      setError("Use um arquivo OFX ou CSV exportado pelo banco. PDF e imagens não funcionam.");
+      return;
+    }
+    chooseFile(dropped);
+  }
 
   function chooseFile(chosen: File | null) {
     setPreview(null);
@@ -63,6 +110,7 @@ export function StatementImportCard({ accounts, onImported }: StatementImportCar
       setError("");
       const result = await api.importStatement(accountId, file, confirmImport);
       if (confirmImport) {
+        rememberAccount(accountId);
         setPreview(null);
         setFile(null);
         if (fileRef.current) fileRef.current.value = "";
@@ -115,12 +163,34 @@ export function StatementImportCard({ accounts, onImported }: StatementImportCar
               {available.map((account) => <option key={account.id} value={account.id}>{account.nome}</option>)}
             </select>
           </label>
-          <label>Arquivo
-            <input accept=".ofx,.qfx,.csv,text/csv" onChange={(event) => chooseFile(event.target.files?.[0] ?? null)} ref={fileRef} type="file" />
+          <label
+            className={`statement-dropzone${dragging ? " is-dragging" : ""}${file ? " has-file" : ""}`}
+            onDragLeave={() => setDragging(false)}
+            onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+            onDrop={dropFile}
+          >
+            <UploadCloud aria-hidden="true" size={22} />
+            <span>
+              <strong>{file ? file.name : "Escolher o arquivo do extrato"}</strong>
+              <small>{file ? "Toque para trocar o arquivo" : "ou arraste até aqui · OFX ou CSV, até 2 MB"}</small>
+            </span>
+            <input accept=".ofx,.qfx,.csv,text/csv" aria-label="Arquivo do extrato" className="sr-only" onChange={(event) => chooseFile(event.target.files?.[0] ?? null)} ref={fileRef} type="file" />
           </label>
           <Button disabled={!file || busy} onClick={() => void run(false)} variant="secondary"><FileUp aria-hidden="true" size={16} />{busy && !preview ? "Lendo…" : "Ver prévia"}</Button>
         </div>
       )}
+      <details className="statement-guide">
+        <summary><HelpCircle aria-hidden="true" size={16} />Como baixar o extrato do seu banco</summary>
+        <div className="statement-guide-body">
+          {BANK_GUIDES.map((guide) => (
+            <section key={guide.bank}>
+              <h3>{guide.bank}</h3>
+              <ol>{guide.steps.map((step) => <li key={step}>{step}</li>)}</ol>
+            </section>
+          ))}
+          <p className="field-hint">Os nomes dos menus mudam com as atualizações dos apps. Se não achar, procure "extrato" na ajuda do banco. Importar o mesmo período de novo não duplica nada: a Nivra ignora o que já foi importado.</p>
+        </div>
+      </details>
       {preview ? (
         <div aria-live="polite" className="statement-preview">
           <strong>{preview.lancamentos} lançamentos de {formatDate(preview.data_inicial, { year: "always" })} a {formatDate(preview.data_final, { year: "always" })}</strong>

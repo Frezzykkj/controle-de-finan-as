@@ -321,3 +321,49 @@ def enviar_confirmacao_exclusao_conta(recipient: str) -> None:
             idempotency_key=f"account-deleted-{hash_token(recipient.strip().lower())}",
         )
     )
+
+
+FEEDBACK_KINDS = {"sugestao": "Sugestão", "problema": "Problema", "elogio": "Elogio"}
+
+
+def enviar_sugestao_usuario(
+    destino: str,
+    *,
+    usuario_id: int,
+    nome: str,
+    email: str,
+    tipo: str,
+    mensagem: str,
+    pagina: str | None,
+    enviado_em: str,
+) -> None:
+    """Forward an in-app suggestion to the support inbox (SUPPORT_EMAIL)."""
+    kind = FEEDBACK_KINDS.get(tipo, "Sugestão")
+    page = pagina or "não informada"
+    text = (
+        f"{kind} enviada pelo app\n\n"
+        f"De: {nome} <{email}> (usuário {usuario_id})\n"
+        f"Página: {page}\n"
+        f"Enviada em: {enviado_em}\n\n"
+        f"{mensagem}\n\n"
+        "Para responder, escreva para o e-mail acima."
+    )
+    safe_message = escape(mensagem).replace("\n", "<br>")
+    html = (
+        '<!doctype html><html lang="pt-BR"><body style="font-family:Arial,Helvetica,sans-serif;color:#171717;">'
+        f"<h1 style=\"font-size:20px;\">{escape(kind)} enviada pelo app</h1>"
+        f"<p><strong>De:</strong> {escape(nome)} &lt;{escape(email)}&gt; (usuário {usuario_id})<br>"
+        f"<strong>Página:</strong> {escape(page)}<br><strong>Enviada em:</strong> {escape(enviado_em)}</p>"
+        f"<blockquote style=\"margin:16px 0;padding:12px 16px;border-left:4px solid #4f46e5;background:#f7f8fa;\">{safe_message}</blockquote>"
+        "<p style=\"color:#71717a;font-size:13px;\">Para responder, escreva para o e-mail acima.</p>"
+        "</body></html>"
+    )
+    _get_provider().send(
+        EmailMessage(
+            recipient=destino,
+            subject=f"[Nivra] {kind} de {nome}"[:150],
+            text=text,
+            html=html,
+            idempotency_key=f"feedback-{hash_token(f'{usuario_id}|{enviado_em}|{mensagem}')}",
+        )
+    )

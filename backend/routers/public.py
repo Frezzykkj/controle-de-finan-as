@@ -38,12 +38,17 @@ def _env_text(name: str, limit: int) -> str | None:
     return value or None
 
 
+def support_email() -> str | None:
+    """The configured support inbox, or None when it is missing or malformed."""
+    email = _env_text("SUPPORT_EMAIL", 120)
+    return email if email and _EMAIL.match(email) else None
+
+
 @router.get("/info", response_model=PublicInfoResponse)
 def public_info() -> PublicInfoResponse:
-    email = _env_text("SUPPORT_EMAIL", 120)
     return PublicInfoResponse(
         versao=APP_VERSION,
-        contato_email=email if email and _EMAIL.match(email) else None,
+        contato_email=support_email(),
         responsavel=_env_text("LEGAL_CONTROLLER_NAME", 120),
         conexao_bancaria=bank_connection_enabled(),
     )

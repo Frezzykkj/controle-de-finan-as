@@ -26,6 +26,7 @@ export function buildCategoryRows(top, expenseTotal, otherTotal = 0, otherCount 
       amount: toCents(item.total) / CENTS,
       share: toCents(item.total) / totalCents,
       isOther: false,
+      average: item.average_3m === null || item.average_3m === undefined ? null : toCents(item.average_3m) / CENTS,
     }));
   if (toCents(otherTotal) > 0) {
     rows.push({
@@ -35,6 +36,7 @@ export function buildCategoryRows(top, expenseTotal, otherTotal = 0, otherCount 
       amount: toCents(otherTotal) / CENTS,
       share: toCents(otherTotal) / totalCents,
       isOther: true,
+      average: null,
     });
   }
   return rows;
@@ -49,4 +51,18 @@ export function barWidth(row, rows) {
 
 export function formatShare(share) {
   return `${(share * 100).toLocaleString("pt-BR", { maximumFractionDigits: share < 0.1 ? 1 : 0 })}%`;
+}
+
+/**
+ * How this month compares with the category's recent monthly average.
+ * The month is still running, so only spending already above the average is
+ * flagged; otherwise the average is shown as a reference.
+ * @param {{amount: number, average: number|null}} row
+ * @returns {{above: boolean, percent: number, average: number} | null}
+ */
+export function averageComparison(row) {
+  if (row.average === null || row.average === undefined || row.average <= 0) return null;
+  const difference = row.amount - row.average;
+  const percent = Math.round((difference / row.average) * 100);
+  return { above: percent >= 10 && difference >= 10, percent, average: row.average };
 }

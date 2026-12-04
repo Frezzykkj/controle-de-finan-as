@@ -6,6 +6,8 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from backend.dependencies.auth import CurrentUser, CurrentUserCsrf
 from backend.schemas.transactions import (
+    BulkCategoryResponse,
+    BulkCategoryUpdate,
     TransactionCreate,
     TransactionListItem,
     MovementPage,
@@ -15,6 +17,7 @@ from backend.schemas.transactions import (
     TransactionSummary,
     TransactionUpdate,
 )
+from services.edicao_lote_service import BulkEditError, recategorizar_em_lote_service
 from services.movement_history_service import export_movements_csv, list_movement_page
 from services.rate_limit_service import RateLimitExceeded, consumir_limite, hash_rate_subject
 from services.open_finance_reconciliation_service import (
@@ -145,6 +148,16 @@ def create_transaction(payload: TransactionCreate, current_user: CurrentUserCsrf
         )
         return TransactionListItem(**transacao)
     except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/bulk-category", response_model=BulkCategoryResponse)
+def bulk_change_category(payload: BulkCategoryUpdate, current_user: CurrentUserCsrf) -> BulkCategoryResponse:
+    try:
+        return BulkCategoryResponse(**recategorizar_em_lote_service(
+            current_user.id, payload.transacoes, payload.transacoes_bancarias, payload.categoria_id,
+        ))
+    except BulkEditError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 

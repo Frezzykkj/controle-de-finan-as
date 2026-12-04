@@ -1,10 +1,11 @@
-import { Bookmark, Download, FilterX, Plus, ReceiptText, Search, X } from "lucide-react";
+import { Bookmark, CheckSquare, Download, FilterX, Plus, ReceiptText, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { useAuth } from "../app/providers";
 import { MovementForm } from "../components/finance/MovementForm";
-import { MovementRow, movementFromTransaction, movementFromTransfer, movementKey, movementTitle } from "../components/finance/MovementRow";
+import { MOVEMENTS_CHANGED_EVENT } from "../utils/events";
+import { MovementRow, canBulkRecategorize, movementFromTransaction, movementFromTransfer, movementKey, movementTitle } from "../components/finance/MovementRow";
 import type { Movement } from "../components/finance/MovementRow";
 import { ReconciliationReview } from "../components/finance/ReconciliationReview";
 import { RecurrenceSection } from "../components/finance/RecurrenceSection";
@@ -130,6 +131,10 @@ export function TransactionsPage() {
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [summary, setSummary] = useState<TransactionSummary>({ entradas: 0, saidas: 0, saldo: 0 });
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Map<string, Movement>>(new Map());
+  const [bulkCategory, setBulkCategory] = useState("");
+  const [bulkSaving, setBulkSaving] = useState(false);
   const createAsInstallment = searchParams.get("forma") === "parcelado";
 
   const movements = useMemo(() => toMovements(transactions, transfers), [transactions, transfers]);
@@ -140,6 +145,59 @@ export function TransactionsPage() {
   function updateFilters(patch: Partial<MovementFilters>) {
     setFilters((current) => ({ ...current, ...patch }));
     setPage(0);
+  }
+
+  function toggleSelected(movement: Movement) {
+    setSelected((current) => {
+      const next = new Map(current);
+      const key = movementKey(movement);
+      if (next.has(key)) next.delete(key);
+      else next.set(key, movement);
+      return next;
+    });
+  }
+
+  function stopSelecting() {
+    setSelecting(false);
+    setSelected(new Map());
+    setBulkCategory("");
+  }
+
+  const selectableOnPage = movements.filter(canBulkRecategorize);
+  const allOnPageSelected = selectableOnPage.length > 0 && selectableOnPage.every((movement) => selected.has(movementKey(movement)));
+
+  function toggleAllOnPage() {
+    setSelected((current) => {
+      const next = new Map(current);
+      for (const movement of selectableOnPage) {
+        if (allOnPageSelected) next.delete(movementKey(movement));
+        else next.set(movementKey(movement), movement);
+      }
+      return next;
+    });
+  }
+
+  async function applyBulkCategory() {
+    if (selected.size === 0 || bulkCategory === "") return;
+    const items = [...selected.values()];
+    const categoryId = Number(bulkCategory);
+    try {
+      setBulkSaving(true);
+      const result = await api.bulkChangeCategory({
+        transacoes: items.filter((item) => item.kind === "transaction" && item.origem !== "open_finance").map((item) => item.id),
+        transacoes_bancarias: items.filter((item) => item.kind === "transaction" && item.origem === "open_finance").map((item) => item.id),
+        categoria_id: categoryId,
+      });
+      stopSelecting();
+      setError("");
+      success.flash(`Categoria alterada em ${result.atualizadas} ${result.atualizadas === 1 ? "transação" : "transações"}.${result.ignoradas ? ` ${result.ignoradas} não puderam ser alteradas.` : ""}`);
+      await load();
+    } catch (err) {
+      setLoadFailed(false);
+      setError(err instanceof Error ? err.message : "Não foi possível mudar as categorias.");
+    } finally {
+      setBulkSaving(false);
+    }
   }
 
   function movementQuery() {
@@ -229,6 +287,15 @@ export function TransactionsPage() {
   useEffect(() => {
     if (user) setSavedFilters(readSavedFilters(window.localStorage, user.id));
   }, [user?.id]);
+
+  // A quick add from the phone's "+" refreshes the list behind it.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => {
+    const refresh = () => { void loadRef.current(); };
+    window.addEventListener(MOVEMENTS_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(MOVEMENTS_CHANGED_EVENT, refresh);
+  }, []);
 
   useEffect(() => {
     if (searchParams.get("new") === "1") {
@@ -482,6 +549,11 @@ export function TransactionsPage() {
             <div><span className="section-kicker">Histórico unificado</span><h2>Suas transações</h2></div>
             <div className="history-heading-actions">
               <span className="count-badge">{firstLoad ? "…" : total}</span>
+              {selecting ? (
+                <Button onClick={stopSelecting} size="sm" variant="secondary"><X aria-hidden="true" size={16} />Cancelar</Button>
+              ) : (
+                <Button disabled={total === 0} onClick={() => { success.clear(); setSelecting(true); }} size="sm" variant="secondary"><CheckSquare aria-hidden="true" size={16} />Selecionar</Button>
+              )}
               <Button disabled={exporting || total === 0} onClick={() => void exportCsv()} size="sm" variant="secondary"><Download aria-hidden="true" size={16} />{exporting ? "Exportando…" : "Exportar CSV"}</Button>
             </div>
           </div>
@@ -526,6 +598,17 @@ export function TransactionsPage() {
             </div>
           ) : null}
 
+          {selecting && movements.length > 0 ? (
+            <div aria-label="Ações com as transações selecionadas" className="bulk-bar" role="region">
+              <strong aria-live="polite">{selected.size === 0 ? "Marque as transações" : `${selected.size} ${selected.size === 1 ? "selecionada" : "selecionadas"}`}</strong>
+              <Button disabled={selectableOnPage.length === 0} onClick={toggleAllOnPage} size="sm" variant="secondary">{allOnPageSelected ? "Desmarcar página" : "Marcar página"}</Button>
+              <select aria-label="Nova categoria das selecionadas" onChange={(event) => setBulkCategory(event.target.value)} value={bulkCategory}>
+                <option value="">Escolha a categoria</option>
+                {categories.map((category) => <option key={category.id} value={category.id}>{category.nome}</option>)}
+              </select>
+              <Button disabled={selected.size === 0 || bulkCategory === "" || bulkSaving} onClick={() => void applyBulkCategory()} size="sm">{bulkSaving ? "Aplicando…" : "Aplicar categoria"}</Button>
+            </div>
+          ) : null}
           {firstLoad ? (
             <div className="transaction-list">{[1, 2, 3, 4].map((item) => <span className="skeleton skeleton-row" key={item} />)}</div>
           ) : loadFailed && !loaded ? null : movements.length === 0 ? (
@@ -542,6 +625,8 @@ export function TransactionsPage() {
                 <MovementRow
                   key={movementKey(movement)}
                   movement={movement}
+                  onToggleSelect={selecting ? toggleSelected : undefined}
+                  selected={selected.has(movementKey(movement))}
                   onChangeCategory={(item) => { setModalError(""); setRecategorizing({ movement: item, categoryId: item.kind === "transaction" ? item.categoriaId : null }); }}
                   onDelete={(item) => void deleteMovement(item)}
                   onEdit={openEditor}

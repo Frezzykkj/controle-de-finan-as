@@ -28,6 +28,10 @@ TREND_MONTHS = 6
 TREND_CHANGE_THRESHOLD_PERCENT = Decimal("5")
 PATTERN_HISTORY_MONTHS = 30
 ANOMALY_HISTORY_MONTHS = 12
+CATEGORY_AVERAGE_MONTHS = 3
+CATEGORY_ABOVE_AVERAGE_PERCENT = Decimal("30")
+CATEGORY_ABOVE_AVERAGE_MIN = Decimal("50")
+BUDGET_NEAR_LIMIT_PERCENT = Decimal("80")
 
 logger = logging.getLogger("nivra.financial_notifications")
 
@@ -477,8 +481,9 @@ def _attention_items(
     trend: dict,
     recurrences: list[dict],
     reference: date,
+    extra: list[dict] | None = None,
 ) -> list[dict]:
-    items: list[dict] = []
+    items: list[dict] = list(extra or [])
     expense = _money(current["saidas"])
     income = _money(current["entradas"])
     savings = _money(current["saldo"])
@@ -724,6 +729,131 @@ def _attention_items(
     return sorted(items, key=lambda item: priority[item["severity"]])[:4]
 
 
+def _category_averages(history_entries: list[dict], period_start: date) -> dict[int | None, Decimal]:
+    """Average monthly spending per category over the full months before the period.
+
+    Only months with at least one expense count, so a new user is not compared
+    with months before they started using the Nivra.
+    """
+    window_start = _shift_month(period_start.replace(day=1), -CATEGORY_AVERAGE_MONTHS).isoformat()
+    window_end = (period_start.replace(day=1) - timedelta(days=1)).isoformat()
+    by_category: dict[int | None, Decimal] = defaultdict(lambda: Decimal("0.00"))
+    months: set[str] = set()
+    for entry in history_entries:
+        day = str(entry["date"])
+        if entry["type"] != "saida" or entry["neutral"] or not window_start <= day <= window_end:
+            continue
+        months.add(day[:7])
+        by_category[entry["category_id"]] += _money(entry["amount"])
+    if not months:
+        return {}
+    return {
+        category_id: (total / len(months)).quantize(Decimal("0.01"))
+        for category_id, total in by_category.items()
+    }
+
+
+def _category_above_average_item(categories: list[dict]) -> dict | None:
+    """The category whose spending this period passed its recent average the most."""
+    best: tuple[Decimal, dict] | None = None
+    for category in categories:
+        average = category.get("average_3m")
+        if average is None:
+            continue
+        average_value = _money(average)
+        current = _money(category["total"])
+        difference = current - average_value
+        if average_value < CATEGORY_ABOVE_AVERAGE_MIN or difference < CATEGORY_ABOVE_AVERAGE_MIN:
+            continue
+        if difference * Decimal("100") < average_value * CATEGORY_ABOVE_AVERAGE_PERCENT:
+            continue
+        if best is None or difference > best[0]:
+            best = (difference, category)
+    if best is None:
+        return None
+    difference, category = best
+    percent = difference * Decimal("100") / _money(category["average_3m"])
+    link = "/transactions?tipo=saida&periodo=mes"
+    if category["category_id"] is not None:
+        link += f"&categoria={category['category_id']}"
+    return {
+        "code": "category_above_average",
+        "severity": "warning",
+        "title": f"{category['category']} passou da sua média",
+        "description": (
+            f"Você gastou {percent:.0f}% a mais em {category['category']} que a média dos últimos meses "
+            f"({_format_brl(_money(category['total']))} contra {_format_brl(_money(category['average_3m']))})."
+        ),
+        "reason": f"A média usa os últimos {CATEGORY_AVERAGE_MONTHS} meses completos com gastos registrados.",
+        "action_label": "Ver gastos da categoria",
+        "action_path": link,
+    }
+
+
+def _budget_items(usuario_id: int, reference: date) -> list[dict]:
+    """Budgets of the current month that were exceeded or are close to the limit."""
+    try:
+        from services.budget_service import list_budgets_service
+
+        budgets = list_budgets_service(usuario_id, reference.strftime("%Y-%m"), today=reference)
+    except Exception:  # noqa: BLE001 - budgets are secondary for the dashboard
+        logger.warning("insight_budgets_unavailable", exc_info=True)
+        return []
+    exceeded = [item for item in budgets if _money(item["remaining"]) < 0]
+    near = [
+        item for item in budgets
+        if _money(item["remaining"]) >= 0 and _money(item["usage_percentage"]) >= BUDGET_NEAR_LIMIT_PERCENT
+    ]
+    items: list[dict] = []
+    if exceeded:
+        worst = min(exceeded, key=lambda item: _money(item["remaining"]))
+        others = len(exceeded) - 1
+        items.append({
+            "code": "budget_exceeded",
+            "severity": "danger",
+            "title": f"O orçamento de {worst['category']['name']} estourou",
+            "description": (
+                f"Passou {_format_brl(abs(_money(worst['remaining'])))} do limite de {_format_brl(_money(worst['limit']))}."
+                + (f" Mais {others} {'orçamento estourou' if others == 1 else 'orçamentos estouraram'} neste mês." if others else "")
+            ),
+            "reason": "Compara o que já foi gasto no mês com o limite que você definiu.",
+            "action_label": "Ver orçamentos",
+            "action_path": "/budgets",
+        })
+    if near:
+        closest = min(near, key=lambda item: _money(item["remaining"]))
+        items.append({
+            "code": "budget_near_limit",
+            "severity": "warning",
+            "title": f"O orçamento de {closest['category']['name']} está quase no limite",
+            "description": (
+                f"Faltam {_format_brl(_money(closest['remaining']))} para estourar o orçamento de "
+                f"{closest['category']['name']} ({_money(closest['usage_percentage']):.0f}% usado)."
+            ),
+            "reason": f"Avisamos quando um orçamento passa de {BUDGET_NEAR_LIMIT_PERCENT:.0f}% do limite.",
+            "action_label": "Ver orçamentos",
+            "action_path": "/budgets",
+        })
+    return items
+
+
+def _dashboard_extra_items(
+    usuario_id: int,
+    categories: list[dict],
+    requested_start: date,
+    requested_end: date,
+    reference: date,
+) -> list[dict]:
+    """Average and budget notices only make sense for a calendar month that includes today."""
+    month_start = reference.replace(day=1)
+    if requested_start != month_start or requested_end < reference:
+        return []
+    items = _budget_items(usuario_id, reference)
+    above = _category_above_average_item(categories)
+    if above is not None:
+        items.append(above)
+    return items
+
 def obter_insights_financeiros_service(
     usuario_id: int,
     data_inicio: str,
@@ -761,6 +891,10 @@ def obter_insights_financeiros_service(
         entry for entry in history_entries if start <= str(entry["date"]) <= end
     ]
     expense_categories = _category_totals(entries, "saida")
+    averages = _category_averages(history_entries, requested_start)
+    for category in expense_categories:
+        average = averages.get(category["category_id"])
+        category["average_3m"] = float(average) if average is not None else None
     income_categories = _category_totals(entries, "entrada")
     # Totals for the "Gastos por categoria" chart: top 5 plus everything else.
     expense_total = sum((_money(item["total"]) for item in expense_categories), Decimal("0.00"))
@@ -844,6 +978,7 @@ def obter_insights_financeiros_service(
             trend,
             recurrences,
             reference,
+            extra=_dashboard_extra_items(usuario_id, expense_categories, requested_start, requested_end, reference),
         ),
     }
     if emitir_notificacoes:

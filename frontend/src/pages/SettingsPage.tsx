@@ -1,5 +1,5 @@
-import { ArrowRight, Download, KeyRound, Palette, UserRound } from "lucide-react";
-import { useState } from "react";
+import { ArrowRight, Download, KeyRound, MessageSquareHeart, Palette, Smartphone, UserRound } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 
@@ -14,6 +14,7 @@ import { usePageTitle } from "../hooks/usePageTitle";
 import { api } from "../services/api";
 import { todayISO } from "../utils/formatters";
 import { downloadBlob } from "../utils/download";
+import { canPromptInstall, isAppleMobile, isRunningInstalled, onInstallAvailabilityChange, promptInstall } from "../utils/pwa";
 
 const themeOptions: { value: ThemePreference; label: string }[] = [
   { value: "system", label: "Automático" },
@@ -84,6 +85,41 @@ function DataExport() {
   );
 }
 
+function InstallApp() {
+  const [available, setAvailable] = useState(canPromptInstall);
+  const [installed, setInstalled] = useState(isRunningInstalled);
+  useEffect(() => onInstallAvailabilityChange(() => {
+    setAvailable(canPromptInstall());
+    setInstalled(isRunningInstalled());
+  }), []);
+
+  async function install() {
+    const accepted = await promptInstall();
+    if (accepted) setInstalled(true);
+  }
+
+  return (
+    <Card className="settings-card">
+      <span className="settings-icon"><Smartphone aria-hidden="true" size={21} /></span>
+      <div>
+        <h2>App no celular</h2>
+        {installed ? (
+          <p>Você já está usando a Nivra instalada. Ela abre pelo ícone na tela inicial.</p>
+        ) : available ? (
+          <>
+            <p>Instale a Nivra para abrir pelo ícone na tela inicial, em tela cheia e mais rápido.</p>
+            <Button onClick={() => void install()} size="sm" variant="secondary">Instalar a Nivra</Button>
+          </>
+        ) : isAppleMobile() ? (
+          <p>No iPhone, abra este site no Safari, toque em Compartilhar e depois em <strong>Adicionar à Tela de Início</strong>.</p>
+        ) : (
+          <p>No celular, abra o menu do navegador (⋮) e escolha <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>.</p>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 export function SettingsPage() {
   const { user } = useAuth();
   const { preference, setPreference } = useTheme();
@@ -115,6 +151,12 @@ export function SettingsPage() {
           <Link aria-label="Abrir segurança" className="icon-button" to="/settings/security"><ArrowRight aria-hidden="true" size={19} /></Link>
         </Card>
         <DataExport />
+        <InstallApp />
+        <Card className="settings-card">
+          <span className="settings-icon"><MessageSquareHeart aria-hidden="true" size={21} /></span>
+          <div><h2>Sugestões</h2><p>Encontrou um problema ou tem uma ideia? Conte para a gente.</p></div>
+          <Link aria-label="Enviar sugestão" className="icon-button" to="/contact#sugestao"><ArrowRight aria-hidden="true" size={19} /></Link>
+        </Card>
       </div>
       <NotificationPreferences />
       <p className="app-version">Nivra {__APP_VERSION__} · <Link to="/terms">Termos</Link> · <Link to="/privacy">Privacidade</Link> · <Link to="/contact">Ajuda</Link></p>

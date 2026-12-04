@@ -271,6 +271,8 @@ export const api = {
   updateTransaction: (transactionId: number, payload: { valor: number; tipo: "entrada" | "saida"; categoria_id: number | null; comentario: string; data: string; conta_id: number | null }) =>
     request<Transaction>(`/transactions/${transactionId}`, { method: "PUT", body: JSON.stringify(payload) }),
   deleteTransaction: (transactionId: number) => request<void>(`/transactions/${transactionId}`, { method: "DELETE" }),
+  bulkChangeCategory: (payload: { transacoes: number[]; transacoes_bancarias: number[]; categoria_id: number | null }) =>
+    request<{ atualizadas: number; ignoradas: number }>("/transactions/bulk-category", { method: "POST", body: JSON.stringify(payload) }),
   getInstallmentPlans: () => request<InstallmentPlanSummary[]>("/installment-plans"),
   getInstallmentPlan: (installmentPlanId: number) =>
     request<InstallmentPlanDetail>(`/installment-plans/${installmentPlanId}`),
@@ -413,6 +415,8 @@ export const api = {
   getPublicInfo: () => request<PublicInfo>("/public/info"),
   reportClientError: (payload: { mensagem: string; rota: string; origem: "boundary" | "window" }) =>
     request<void>("/public/client-errors", { method: "POST", body: JSON.stringify(payload) }),
+  sendFeedback: (payload: { tipo: "sugestao" | "problema" | "elogio"; mensagem: string; pagina: string }) =>
+    request<void>("/feedback", { method: "POST", body: JSON.stringify(payload) }),
   updateProfile: (usuario: string) => request<User>("/auth/profile", { method: "PATCH", body: JSON.stringify({ usuario }) }),
   deleteAccount: (senha: string, confirmacao: string) =>
     request<void>("/auth/account", { method: "DELETE", body: JSON.stringify({ senha, confirmacao }) }),

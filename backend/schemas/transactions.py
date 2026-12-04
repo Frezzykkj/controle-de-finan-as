@@ -21,6 +21,18 @@ class TransactionUpdate(TransactionCreate):
     pass
 
 
+class BulkCategoryUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    transacoes: list[Annotated[int, Field(ge=1)]] = Field(default_factory=list, max_length=200)
+    transacoes_bancarias: list[Annotated[int, Field(ge=1)]] = Field(default_factory=list, max_length=200)
+    categoria_id: int | None = Field(default=None, ge=1)
+
+
+class BulkCategoryResponse(BaseModel):
+    atualizadas: int
+    ignoradas: int
+
+
 class TransactionListItem(BaseModel):
     id: int
     valor: float
