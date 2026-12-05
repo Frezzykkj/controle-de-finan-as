@@ -209,9 +209,13 @@ class ProfileAndPublicTests(unittest.TestCase):
         with patch.dict(os.environ, {"OPEN_FINANCE_CONNECT_ENABLED": "false"}):
             self.assertEqual(values["Content-Security-Policy"], content_security_policy())
         self.assertEqual(values["X-Frame-Options"], "DENY")
-        redirect = config["redirects"][0]
-        self.assertEqual(redirect["destination"], "https://nivrafinancas.vercel.app/:path*")
-        self.assertTrue(redirect["permanent"])
+        # The old address sends both the home page and every other path to the new one.
+        redirects = {rule["source"]: rule for rule in config["redirects"]}
+        self.assertEqual(redirects["/"]["destination"], "https://nivrafinancas.vercel.app/")
+        self.assertEqual(redirects["/:path*"]["destination"], "https://nivrafinancas.vercel.app/:path*")
+        for rule in redirects.values():
+            self.assertTrue(rule["permanent"])
+            self.assertEqual(rule["has"], [{"type": "host", "value": "nivra-finance.vercel.app"}])
 
     def test_client_error_reports_are_masked_and_limited(self):
         client = TestClient(app)

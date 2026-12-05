@@ -7,6 +7,17 @@
   },
   "redirects": [
     {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "nivra-finance.vercel.app"
+        }
+      ],
+      "destination": "https://nivrafinancas.vercel.app/",
+      "permanent": true
+    },
+    {
       "source": "/:path*",
       "has": [
         {
