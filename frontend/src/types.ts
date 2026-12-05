@@ -263,6 +263,8 @@ export interface StatementImportResult {
   fatura_neutra?: boolean;
   por_tipo?: { normal: number; interna: number; estorno: number; pagamento_fatura: number };
   possiveis_duplicatas?: Array<{ data: string; valor: number; tipo: string; existente_em: string; origem_existente: string }>;
+  /** New lines on the day of the typed real balance: the balance does not count them. */
+  saldo_real_mesmo_dia?: { data_referencia: string; lancamentos: number } | null;
 }
 
 export interface OpenFinanceExternalAccount {

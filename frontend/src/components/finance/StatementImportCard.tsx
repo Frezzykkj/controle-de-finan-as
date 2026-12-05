@@ -34,6 +34,12 @@ interface StatementImportCardProps {
 }
 
 /** Free alternative to a live bank: import the OFX/CSV statement the bank app exports. */
+export function sameDayNotice({ data_referencia, lancamentos }: { data_referencia: string; lancamentos: number }) {
+  const day = formatDate(data_referencia, { year: "always" });
+  const what = lancamentos === 1 ? "1 lançamento novo é" : `${lancamentos} lançamentos novos são`;
+  return `${what} de ${day}, o mesmo dia do saldo real que você informou, e não muda${lancamentos === 1 ? "" : "m"} o saldo. Se você anotou o saldo antes deles, atualize o saldo real da conta.`;
+}
+
 export function StatementImportCard({ accounts, onImported }: StatementImportCardProps) {
   const { confirm, confirmDialog } = useConfirm();
   const { user } = useAuth();
@@ -46,6 +52,7 @@ export function StatementImportCard({ accounts, onImported }: StatementImportCar
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [sameDay, setSameDay] = useState("");
   const [imports, setImports] = useState<OpenFinanceConnection[]>([]);
 
   async function loadImports() {
@@ -85,6 +92,7 @@ export function StatementImportCard({ accounts, onImported }: StatementImportCar
     if (dropped && !ACCEPTED.test(dropped.name)) {
       setPreview(null);
       setMessage("");
+      setSameDay("");
       setError("Use um arquivo OFX ou CSV exportado pelo banco. PDF e imagens não funcionam.");
       return;
     }
@@ -94,6 +102,7 @@ export function StatementImportCard({ accounts, onImported }: StatementImportCar
   function chooseFile(chosen: File | null) {
     setPreview(null);
     setMessage("");
+    setSameDay("");
     setError("");
     if (chosen && chosen.size > MAX_BYTES) {
       setError("O arquivo passa de 2 MB. Exporte um período menor no app do banco.");
@@ -117,6 +126,7 @@ export function StatementImportCard({ accounts, onImported }: StatementImportCar
         setMessage(result.novos
           ? `${result.novos} lançamentos importados em ${result.conta}.${result.duplicados ? ` ${result.duplicados} já existiam e foram ignorados.` : ""}`
           : "Nada novo: todos os lançamentos deste arquivo já tinham sido importados.");
+        setSameDay(result.importado && result.saldo_real_mesmo_dia ? sameDayNotice(result.saldo_real_mesmo_dia) : "");
         await Promise.all([loadImports(), onImported()]);
       } else {
         setPreview(result);
@@ -154,6 +164,7 @@ export function StatementImportCard({ accounts, onImported }: StatementImportCar
       </div>
       {error ? <Feedback onDismiss={() => setError("")}>{error}</Feedback> : null}
       {message ? <Feedback onDismiss={() => setMessage("")} tone="success">{message}</Feedback> : null}
+      {sameDay ? <Feedback onDismiss={() => setSameDay("")} tone="info">{sameDay}</Feedback> : null}
       {available.length === 0 ? (
         <p className="field-hint">Crie uma conta manual para importar um extrato.</p>
       ) : (
@@ -196,6 +207,7 @@ export function StatementImportCard({ accounts, onImported }: StatementImportCar
           <strong>{preview.lancamentos} lançamentos de {formatDate(preview.data_inicial, { year: "always" })} a {formatDate(preview.data_final, { year: "always" })}</strong>
           <span>{preview.novos} novos · {preview.duplicados} já importados</span>
           {preview.por_tipo ? <span>{preview.por_tipo.interna} transferências internas (RDB) e {preview.por_tipo.estorno} estornos/reembolsos não contam como renda</span> : null}
+          {preview.saldo_real_mesmo_dia ? <span className="amount-expense">{sameDayNotice(preview.saldo_real_mesmo_dia)}</span> : null}
           {preview.possiveis_duplicatas?.length ? <span className="amount-expense">{preview.possiveis_duplicatas.length} parecem já registrados na Nivra (mesmo valor e data). Eles aparecerão na revisão de correspondências.</span> : null}
           <span><b className="amount-income">Entradas {formatCurrency(preview.entradas)}</b> · <b className="amount-expense">Saídas {formatCurrency(preview.saidas)}</b></span>
           <div>

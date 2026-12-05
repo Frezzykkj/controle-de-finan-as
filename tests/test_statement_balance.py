@@ -74,6 +74,24 @@ class StatementBalanceTests(unittest.TestCase):
         self.assertEqual(box["saldo_atual"], 110.0, "começa do saldo que já mostrava")
         self.assertIsNotNone(box["saldo_extrato"])
 
+    def test_import_warns_about_lines_on_the_day_of_the_real_balance(self):
+        self.assertEqual(self._configure(self.bank, ativo=True, saldo_referencia=10, data_referencia="2025-07-25").status_code, 200)
+        later = (
+            "Data,Valor,Identificador,Descrição\n"
+            "24/07/2025,-5.00,eeee-1,Compra no débito - PADARIA FICTICIA\n"
+            "25/07/2025,-7.00,eeee-2,Compra no débito - MERCADO FICTICIO\n"
+            "25/07/2025,-3.00,eeee-3,Compra no débito - FARMACIA FICTICIA\n"
+        )
+        response = self.client.post(
+            f"/api/open-finance/import?conta_id={self.bank}&nome_arquivo=extrato.csv&confirmar=false",
+            headers=csrf_headers(self.client), content=later.encode("utf-8"),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["saldo_real_mesmo_dia"], {"data_referencia": "2025-07-25", "lancamentos": 2})
+        self.assertEqual(body["por_tipo"]["normal"], 3, "o resumo por tipo chega à tela")
+        self.assertIsNone(importar_extrato_service(self.user_id, self.box, "extrato.csv", later.encode("utf-8"), confirmar=False)["saldo_real_mesmo_dia"])
+
     def test_validation_and_privacy(self):
         self.assertEqual(self._configure(self.bank, ativo=True).status_code, 400)
         self.assertEqual(self._configure(self.bank, ativo=True, saldo_referencia=1, data_referencia="2999-01-01").status_code, 400)

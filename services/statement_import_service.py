@@ -331,6 +331,24 @@ def _resumo(rows: list[StatementRow], new_rows: list[StatementRow], neutral_bill
     }
 
 
+def _saldo_real_mesmo_dia(conn, usuario_id: int, conta_id: int, new_rows: list[StatementRow]) -> dict | None:
+    """When the account follows its statement, lines dated on the very day of the
+    real balance the user typed are not counted (the balance is read as the end
+    of that day). If that balance was noted earlier in the day, it goes stale
+    without any sign, so the import says so."""
+    row = conn.execute(
+        "SELECT data_referencia FROM saldo_extrato_contas WHERE conta_id = ? AND usuario_id = ?",
+        (conta_id, usuario_id),
+    ).fetchone()
+    if row is None or row[0] is None:
+        return None
+    reference = row[0] if isinstance(row[0], date) else date.fromisoformat(str(row[0])[:10])
+    same_day = sum(1 for item in new_rows if item.date == reference)
+    if not same_day:
+        return None
+    return {"data_referencia": reference.isoformat(), "lancamentos": same_day}
+
+
 def importar_extrato_service(
     usuario_id: int,
     conta_nivra_id: int,
@@ -383,6 +401,7 @@ def importar_extrato_service(
             "fatura_neutra": neutral_bill,
             **_resumo(rows, new_rows, neutral_bill),
             "possiveis_duplicatas": _possiveis_duplicatas(conn, usuario_id, new_rows),
+            "saldo_real_mesmo_dia": _saldo_real_mesmo_dia(conn, usuario_id, conta_nivra_id, new_rows),
             "importado": False,
         }
         if not confirmar or not new_rows:

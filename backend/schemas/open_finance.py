@@ -188,6 +188,13 @@ class CategoryRuleResponse(BaseModel):
     categoria: str
 
 
+class SameDayRealBalance(BaseModel):
+    """New statement lines dated on the day of the real balance the user typed:
+    the balance does not count them, so it may need updating."""
+    data_referencia: str
+    lancamentos: int
+
+
 class StatementImportResponse(BaseModel):
     conta_id: int
     conta: str
@@ -199,3 +206,9 @@ class StatementImportResponse(BaseModel):
     data_inicial: str
     data_final: str
     importado: bool
+    repetidos_no_arquivo: int = 0
+    fatura_neutra: bool = False
+    por_tipo: dict[str, int] | None = None
+    possiveis_duplicatas: list[dict[str, Any]] = Field(default_factory=list)
+    saldo_real_mesmo_dia: SameDayRealBalance | None = None
+
